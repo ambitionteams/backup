@@ -67,12 +67,21 @@
                     <h2 class="text-sm font-semibold text-white">Verified Recovery Points (7-Day Rolling Window)</h2>
                     <p class="text-xs text-slate-400">Every in-place restore automatically captures a pre-restore safety snapshot first (Zero Data-Loss Guarantee).</p>
                 </div>
-                @if($activeSnapshot)
-                    <a href="{{ route('portal.snapshots.download', $activeSnapshot) }}" class="noc-btn-secondary text-xs">
-                        <i data-lucide="download" class="w-3.5 h-3.5"></i>
-                        Download Snapshot Manifest
-                    </a>
-                @endif
+                <div class="flex flex-wrap items-center gap-2">
+                    <form method="POST" action="{{ route('portal.backup-now') }}">
+                        @csrf
+                        <button type="submit" class="noc-btn-primary text-xs">
+                            <i data-lucide="archive" class="w-3.5 h-3.5"></i>
+                            Create Full Backup Now
+                        </button>
+                    </form>
+                    @if($activeSnapshot)
+                        <a href="{{ route('portal.snapshots.download', $activeSnapshot) }}" class="noc-btn-secondary text-xs">
+                            <i data-lucide="download" class="w-3.5 h-3.5"></i>
+                            Download Snapshot Manifest
+                        </a>
+                    @endif
+                </div>
             </div>
 
             <div class="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
@@ -104,6 +113,7 @@
                             ['id' => 'domain_files', 'label' => 'Per-Domain Files', 'icon' => 'folder-git-2'],
                             ['id' => 'file_manager_items', 'label' => 'File Manager Browser', 'icon' => 'folder-tree'],
                             ['id' => 'single_database', 'label' => 'Separate Databases', 'icon' => 'database'],
+                            ['id' => 'full_homedir', 'label' => 'Full Account Backup & Restore', 'icon' => 'hard-drive'],
                         ];
                     @endphp
                     @foreach($tabs as $tab)
@@ -240,6 +250,46 @@
                             @empty
                                 <div class="col-span-full text-xs text-slate-500 py-4">No databases recorded in this snapshot.</div>
                             @endforelse
+                        </div>
+                    </div>
+
+                    <!-- 5. Full Account Backup & Restore -->
+                    <div x-show="activeTab === 'full_homedir'" x-cloak class="space-y-4">
+                        <div class="p-4 rounded-xl bg-slate-950/70 border border-cyan-500/30 space-y-3">
+                            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                <div>
+                                    <h3 class="text-sm font-semibold text-white">Full cPanel Account Restore ({{ $account->homeDirectory() }} + All Databases)</h3>
+                                    <p class="text-xs text-slate-400 mt-1">
+                                        Restores your entire home directory, emails, add-on domains, and all MySQL databases from snapshot
+                                        <code class="text-cyan-300">{{ $activeSnapshot->short_id }}</code> with an automatic pre-restore rollback point and symlink boundary validation.
+                                    </p>
+                                </div>
+                            </div>
+
+                            <form method="POST" action="{{ route('portal.snapshots.restore', $activeSnapshot) }}" class="grid grid-cols-1 md:grid-cols-3 gap-3 items-end pt-2" x-data="{ fullMode: 'in_place' }">
+                                @csrf
+                                <input type="hidden" name="restore_type" value="full_homedir">
+                                <input type="hidden" name="target_paths[]" value="{{ $account->homeDirectory() }}">
+                                <div>
+                                    <label class="block text-xs text-slate-300 mb-1">Restore Mode</label>
+                                    <select name="restore_mode" x-model="fullMode" class="noc-input text-xs">
+                                        <option value="in_place">Full In-Place Restore (Auto Rollback Point)</option>
+                                        <option value="alternate_dir">Stage Full Backup in Alternate Folder</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label class="block text-xs text-slate-300 mb-1" x-show="fullMode === 'alternate_dir'">Alternate Target Directory</label>
+                                    <input x-show="fullMode === 'alternate_dir'" type="text" name="alternate_path"
+                                           value="{{ $account->homeDirectory() }}/restored_full_{{ now()->format('Ymd_His') }}"
+                                           class="noc-input font-mono text-xs">
+                                </div>
+                                <div class="flex justify-end">
+                                    <button type="submit" class="noc-btn-primary text-xs w-full md:w-auto">
+                                        <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+                                        Restore Full Account
+                                    </button>
+                                </div>
+                            </form>
                         </div>
                     </div>
                 </div>

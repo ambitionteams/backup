@@ -144,4 +144,52 @@ class ZeroTrustSsoTest extends TestCase
             'CONTENT_TYPE' => 'application/json',
         ], $payload)->assertStatus(200)->assertJsonStructure(['launch_url', 'expires_at']);
     }
+
+    public function test_portal_full_backup_and_full_homedir_restore_queue_safely_and_block_foreign_db(): void
+    {
+        [, $acctA, , ] = $this->seedTwoAccounts();
+        $snapA = BackupSnapshot::create([
+            'cpanel_account_id' => $acctA->id,
+            'storage_repository_id' => $acctA->storage_repository_id,
+            'engine' => 'restic',
+            'restic_snapshot_id' => str_repeat('a', 64),
+            'short_id' => 'aaaaaaaa',
+            'size_bytes' => 500000,
+            'status' => 'verified',
+            'snapshot_time' => now(),
+        ]);
+
+        \Illuminate\Support\Facades\Queue::fake();
+
+        $sso = app(ZeroTrustSsoService::class);
+        $minted = $sso->mintLaunchToken($acctA, '127.0.0.1');
+        $this->get('/sso/consume?token='.urlencode($minted['token']))->assertRedirect(route('portal.index'));
+
+        // Portal renders all 5 modules including Full Account Backup & Restore
+        $this->get('/portal')
+            ->assertStatus(200)
+            ->assertSee('Full Account Backup &amp; Restore', false)
+            ->assertSee('Create Full Backup Now');
+
+        // Trigger on-demand Full Backup
+        $this->post('/portal/backup-now')->assertRedirect(route('portal.index'));
+        \Illuminate\Support\Facades\Queue::assertPushed(\App\Jobs\RunAccountBackupJob::class);
+
+        // Trigger Full Account Restore (full_homedir)
+        $this->post("/portal/snapshots/{$snapA->id}/restore", [
+            'restore_type' => 'full_homedir',
+            'restore_mode' => 'in_place',
+            'target_paths' => ['/home/usera'],
+        ])->assertRedirect(route('portal.index', ['snapshot' => $snapA->id]));
+
+        \Illuminate\Support\Facades\Queue::assertPushed(\App\Jobs\ExecuteRestoreJob::class);
+
+        // Foreign database name (userb_db) must be rejected
+        $this->post("/portal/snapshots/{$snapA->id}/restore", [
+            'restore_type' => 'single_database',
+            'restore_mode' => 'in_place',
+            'target_database' => 'userb_secretdb',
+            'target_paths' => ['/home/usera/.backup_staging/db/userb_secretdb.sql.gz'],
+        ])->assertSessionHasErrors('restore');
+    }
 }

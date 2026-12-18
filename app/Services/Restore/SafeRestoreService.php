@@ -321,6 +321,11 @@ class SafeRestoreService
 
         if ($request->restore_type === 'single_database' && $request->target_database) {
             $dbName = preg_replace('/[^a-zA-Z0-9_]/', '', $request->target_database);
+            if (! str_starts_with($dbName, $username.'_')) {
+                $this->logTraversalAttempt($account, $dbName, "Database [{$dbName}] does not belong to cPanel prefix [{$username}_]");
+                throw new PathTraversalException("SEC-0.2: Database [{$dbName}] is not owned by [{$username}].");
+            }
+
             $dumpFile = "{$stagingDir}{$homeDir}/.backup_staging/db/{$dbName}.sql.gz";
 
             return implode(' && ', [
@@ -329,7 +334,7 @@ class SafeRestoreService
                 'chmod 0700 '.escapeshellarg($stagingDir),
                 $extractCmd,
                 $symlinkScanCmd,
-                sprintf('gzip -dc %s | mysql %s', escapeshellarg($dumpFile), escapeshellarg($dbName)),
+                sprintf('nice -n 19 ionice -c 3 sh -c %s', escapeshellarg('gzip -dc '.escapeshellarg($dumpFile).' | mysql '.escapeshellarg($dbName))),
                 'rm -rf '.escapeshellarg($stagingDir),
             ]);
         }
@@ -340,7 +345,7 @@ class SafeRestoreService
 
         $stagedSource = $stagingDir.$homeDir.'/';
 
-        return implode(' && ', [
+        $commands = [
             'umask 077',
             'mkdir -p '.escapeshellarg($stagingDir).' '.escapeshellarg($destination),
             'chmod 0700 '.escapeshellarg($stagingDir),
@@ -349,8 +354,22 @@ class SafeRestoreService
             $stripSetuidCmd,
             sprintf('chown -R %s:%s %s', escapeshellarg($username), escapeshellarg($username), escapeshellarg($stagingDir)),
             sprintf('nice -n 19 ionice -c 3 rsync -a --safe-links %s %s/', escapeshellarg($stagedSource), escapeshellarg(rtrim($destination, '/'))),
-            'rm -rf '.escapeshellarg($stagingDir),
-        ]);
+        ];
+
+        // Full Account Restore (full_homedir) also restores all captured account databases in-place
+        if ($request->restore_type === 'full_homedir' && $request->restore_mode === 'in_place') {
+            $dbDir = "{$stagingDir}{$homeDir}/.backup_staging/db";
+            $commands[] = sprintf(
+                'if [ -d %s ]; then for f in %s/%s_*.sql.gz; do [ -f "$f" ] || continue; db=$(basename "$f" .sql.gz); nice -n 19 ionice -c 3 sh -c "gzip -dc \"$1\" | mysql \"$2\"" _ "$f" "$db"; done; fi',
+                escapeshellarg($dbDir),
+                escapeshellarg($dbDir),
+                $username
+            );
+        }
+
+        $commands[] = 'rm -rf '.escapeshellarg($stagingDir);
+
+        return implode(' && ', $commands);
     }
 
     private function quarantineAndAbort(string $stagingDir, CpanelAccount $account, string $symlinkPath, string $reason): never

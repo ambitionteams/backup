@@ -27,6 +27,7 @@ Route::get('/sso/expired', [SsoConsumeController::class, 'expired'])->name('sso.
 // JetBackup-Style Client Self-Service Restore Portal (strictly scoped to single cpanel_account_id)
 Route::prefix('portal')->name('portal.')->middleware(['account.scope'])->group(function (): void {
     Route::get('/', [RestorePortalController::class, 'index'])->name('index');
+    Route::post('/backup-now', [RestorePortalController::class, 'triggerFullBackup'])->name('backup-now');
     Route::get('/snapshots/{snapshot}/files', [RestorePortalController::class, 'listFiles'])->name('snapshots.files');
     Route::post('/snapshots/{snapshot}/restore', [RestorePortalController::class, 'triggerRestore'])->name('snapshots.restore');
     Route::get('/snapshots/{snapshot}/download', [RestorePortalController::class, 'downloadManifest'])->name('snapshots.download');

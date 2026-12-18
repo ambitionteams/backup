@@ -5,10 +5,12 @@ namespace App\Http\Controllers\Portal;
 use App\Http\Controllers\Controller;
 use App\Http\Middleware\AccountScopeMiddleware;
 use App\Jobs\ExecuteRestoreJob;
+use App\Jobs\RunAccountBackupJob;
 use App\Models\BackupSnapshot;
 use App\Models\CpanelAccount;
 use App\Models\RestoreRequest;
 use App\Services\Backup\ResticProcessRunner;
+use App\Services\Domain\AccountFilterService;
 use App\Services\Restore\PathTraversalException;
 use App\Services\Restore\SafeRestoreService;
 use App\Services\Security\SecurityLogger;
@@ -16,6 +18,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -25,6 +28,7 @@ class RestorePortalController extends Controller
     public function __construct(
         private readonly SafeRestoreService $safeRestoreService,
         private readonly ResticProcessRunner $resticRunner,
+        private readonly AccountFilterService $accountFilterService,
         private readonly SecurityLogger $securityLogger,
     ) {}
 
@@ -116,7 +120,7 @@ class RestorePortalController extends Controller
         }
 
         $validated = $request->validate([
-            'restore_type' => ['required', Rule::in(['addon_domain', 'domain_files', 'file_manager_items', 'single_database'])],
+            'restore_type' => ['required', Rule::in(['addon_domain', 'domain_files', 'file_manager_items', 'single_database', 'full_homedir'])],
             'restore_mode' => ['required', Rule::in(['in_place', 'alternate_dir'])],
             'target_domain' => ['nullable', 'string', 'max:255'],
             'target_database' => ['nullable', 'string', 'max:128', 'regex:/^[a-zA-Z0-9_]+$/'],
@@ -124,6 +128,13 @@ class RestorePortalController extends Controller
             'target_paths.*' => ['required', 'string', 'max:1024'],
             'alternate_path' => ['nullable', 'string', 'max:512'],
         ]);
+
+        if ($validated['restore_type'] === 'single_database' && ! empty($validated['target_database'])) {
+            $dbName = $validated['target_database'];
+            if (! str_starts_with($dbName, $account->username.'_')) {
+                return back()->withErrors(['restore' => 'SEC-0.2: You can only restore databases owned by your cPanel account.']);
+            }
+        }
 
         try {
             $validatedPaths = array_map(
@@ -160,6 +171,46 @@ class RestorePortalController extends Controller
 
         return redirect()->route('portal.index', ['snapshot' => $snapshot->id])
             ->with('status', "Restore job #{$restoreRequest->id} queued on backups-high with automatic pre-restore rollback point.");
+    }
+
+    /**
+     * Trigger an on-demand asynchronous Full Account Backup (rate-limited, zero-impact).
+     */
+    public function triggerFullBackup(Request $request): RedirectResponse
+    {
+        /** @var CpanelAccount $account */
+        $account = $request->attributes->get('scoped_cpanel_account');
+
+        $eval = $this->accountFilterService->evaluate($account, $account->whmServer);
+        if (! $eval['eligible']) {
+            return back()->withErrors([
+                'backup' => 'Your account exceeds the 20 GB automated backup threshold. Please contact support for an oversize override.',
+            ]);
+        }
+
+        $rateKey = "portal_full_backup:{$account->id}";
+        if (RateLimiter::tooManyAttempts($rateKey, 1)) {
+            $seconds = RateLimiter::availableIn($rateKey);
+
+            return back()->withErrors([
+                'backup' => "A full backup was recently queued. Please wait {$seconds} seconds before triggering another.",
+            ]);
+        }
+
+        RateLimiter::hit($rateKey, 900);
+        RunAccountBackupJob::dispatch($account->id, 'manual');
+
+        $this->securityLogger->log(
+            action: 'portal.full_backup_requested',
+            actorType: 'sso_client',
+            actorId: $account->username,
+            severity: 'info',
+            metadata: ['cpanel_account_id' => $account->id],
+            ipAddress: $request->ip()
+        );
+
+        return redirect()->route('portal.index')
+            ->with('status', "On-demand Full Account Backup queued asynchronously (nice -n 19 ionice -c 3) for {$account->username}.");
     }
 
     /**

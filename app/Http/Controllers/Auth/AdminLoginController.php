@@ -31,6 +31,24 @@ class AdminLoginController extends Controller
         ]);
 
         $throttleKey = Str::transliterate(Str::lower($credentials['email']).'|'.$request->ip());
+        $ipThrottleKey = 'login_ip:'.$request->ip();
+
+        if (RateLimiter::tooManyAttempts($ipThrottleKey, 15)) {
+            $seconds = RateLimiter::availableIn($ipThrottleKey);
+            $this->securityLogger->log(
+                action: 'auth.ip_flood_blocked',
+                actorType: 'anonymous',
+                actorId: (string) $request->ip(),
+                severity: 'critical',
+                metadata: ['retry_after_seconds' => $seconds],
+                ipAddress: $request->ip(),
+                writeFail2banLog: true
+            );
+
+            return back()->withErrors([
+                'email' => "Too many login attempts from this IP. Try again in {$seconds} seconds.",
+            ])->onlyInput('email');
+        }
 
         if (RateLimiter::tooManyAttempts($throttleKey, 5)) {
             $seconds = RateLimiter::availableIn($throttleKey);
@@ -56,6 +74,7 @@ class AdminLoginController extends Controller
             'is_active' => true,
         ], $request->boolean('remember'))) {
             RateLimiter::hit($throttleKey, 60);
+            RateLimiter::hit($ipThrottleKey, 300);
 
             $this->securityLogger->log(
                 action: 'auth.failed',

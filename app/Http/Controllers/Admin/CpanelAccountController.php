@@ -20,8 +20,13 @@ class CpanelAccountController extends Controller
 
     public function index(Request $request): View
     {
-        $filter = (string) $request->query('filter', 'all');
-        $search = trim((string) $request->query('q', ''));
+        $validated = $request->validate([
+            'filter' => ['nullable', 'string', 'in:all,excluded,override,eligible,orphaned'],
+            'q' => ['nullable', 'string', 'max:100'],
+        ]);
+
+        $filter = (string) ($validated['filter'] ?? 'all');
+        $search = trim((string) ($validated['q'] ?? ''));
 
         $query = CpanelAccount::with(['whmServer', 'storageRepository'])
             ->withCount('snapshots');
@@ -39,9 +44,10 @@ class CpanelAccountController extends Controller
         }
 
         if ($search !== '') {
-            $query->where(function ($q) use ($search): void {
-                $q->where('username', 'like', "%{$search}%")
-                    ->orWhere('domain', 'like', "%{$search}%");
+            $escaped = str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $search);
+            $query->where(function ($q) use ($escaped): void {
+                $q->where('username', 'like', "%{$escaped}%")
+                    ->orWhere('domain', 'like', "%{$escaped}%");
             });
         }
 

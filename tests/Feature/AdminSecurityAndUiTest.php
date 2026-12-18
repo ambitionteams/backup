@@ -26,13 +26,48 @@ class AdminSecurityAndUiTest extends TestCase
     {
         $this->createAdmin();
 
+        $payloads = [
+            "' OR 1=1 --",
+            "admin@backupserver.local' OR '1'='1",
+            "admin@backupserver.local\"; DROP TABLE users; --",
+            "admin@backupserver.local' UNION SELECT 1,2,3 --",
+        ];
+
+        foreach ($payloads as $payload) {
+            $response = $this->post('/login', [
+                'email' => $payload,
+                'password' => "' OR '1'='1",
+            ]);
+
+            $response->assertSessionHasErrors('email');
+            $this->assertGuest();
+        }
+
+        // Verify valid admin still exists in DB (no SQLi table drop / corruption)
+        $this->assertDatabaseHas('users', ['email' => 'admin@backupserver.local']);
+    }
+
+    public function test_login_ip_flood_rate_limiter_blocks_brute_force_and_logs_to_security_log(): void
+    {
+        $this->createAdmin();
+
+        for ($i = 0; $i < 15; $i++) {
+            $this->post('/login', [
+                'email' => "attacker{$i}@example.com",
+                'password' => 'WrongPassword123!',
+            ]);
+        }
+
         $response = $this->post('/login', [
-            'email' => "' OR 1=1 --",
-            'password' => "' OR '1'='1",
+            'email' => 'attacker99@example.com',
+            'password' => 'WrongPassword123!',
         ]);
 
         $response->assertSessionHasErrors('email');
-        $this->assertGuest();
+        $this->assertDatabaseHas('audit_logs', [
+            'action' => 'auth.ip_flood_blocked',
+            'severity' => 'critical',
+        ]);
     }
 
     public function test_valid_admin_login_succeeds_and_renders_all_noc_pages(): void
