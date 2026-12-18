@@ -1,0 +1,22 @@
+# Safety net for hosts where the domain's document root is this project folder
+# instead of public/. The correct setup is to point the document root at public/;
+# then Apache never reads this file.
+
+Options -Indexes
+
+# Never serve secrets or project internals (.env, .git, composer files, ...).
+<FilesMatch "^(\.env.*|\.git.*|composer\.(json|lock|phar)|package(-lock)?\.json|artisan|phpunit\.xml)$">
+    Require all denied
+</FilesMatch>
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # Block dot-folders such as /.git/, but keep /.well-known/ for SSL validation.
+    RewriteRule ^\.(?!well-known/) - [F,L]
+
+    # Send every request into public/, where Laravel's own .htaccess takes over.
+    RewriteCond %{REQUEST_URI} !^/\.well-known/
+    RewriteCond %{REQUEST_URI} !^/public/
+    RewriteRule ^(.*)$ public/$1 [L]
+</IfModule>
