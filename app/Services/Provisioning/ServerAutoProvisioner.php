@@ -7,6 +7,7 @@ use App\Models\WhmServer;
 use App\Services\Backup\SshRunner;
 use App\Services\Security\SecurityLogger;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use phpseclib4\Crypt\PublicKeyLoader;
 use phpseclib4\Crypt\RSA;
@@ -202,7 +203,9 @@ SH;
             $apiOut = (string) $ssh->exec(sprintf('/usr/local/cpanel/bin/whmapi1 --output=json api_token_create token_name=%s 2>&1', escapeshellarg($tokenName)));
             $whmToken = json_decode((string) strstr($apiOut, '{'), true)['data']['token'] ?? null;
             if (empty($whmToken)) {
-                throw new RuntimeException('whmapi1 api_token_create did not return a token: '.Str::limit($apiOut, 300));
+                // The whmapi1 command line can be blocked by server hardening; use WHM's HTTPS API instead.
+                $this->note('whmapi1 command failed ('.Str::limit(trim(preg_replace('/\s+/', ' ', $apiOut)), 160).'); creating the token through the WHM HTTPS API instead');
+                $whmToken = $this->createTokenOverHttps($server, $tokenName);
             }
             $this->note("Created WHM API token \"{$tokenName}\"");
 
@@ -664,6 +667,33 @@ SH;
         return $lines;
     }
 
+    /**
+     * Create the API token with WHM's own HTTPS API (root login, certificate verified).
+     */
+    protected function createTokenOverHttps(WhmServer $server, string $tokenName): string
+    {
+        $base = rtrim((string) ($server->whm_url ?: "https://{$server->hostname}:".($server->whm_port ?: 2087)), '/');
+        $http = fn () => Http::withBasicAuth($server->whm_username ?: 'root', (string) $server->encrypted_root_password)
+            ->withOptions(['verify' => true])
+            ->timeout(30)
+            ->acceptJson();
+
+        try {
+            $http()->get("{$base}/json-api/api_token_revoke", ['api.version' => 1, 'token_name' => $tokenName]);
+            $response = $http()->get("{$base}/json-api/api_token_create", ['api.version' => 1, 'token_name' => $tokenName]);
+        } catch (\Throwable $e) {
+            throw new RuntimeException("WHM HTTPS API at {$base} could not be reached: ".Str::limit($e->getMessage(), 200));
+        }
+
+        $token = $response->json('data.token');
+        if (! $response->successful() || empty($token)) {
+            $reason = $response->json('metadata.reason') ?: ('HTTP '.$response->status());
+            throw new RuntimeException("Could not create a WHM API token (command line and HTTPS API both failed): {$reason}");
+        }
+        $this->note("Created WHM API token \"{$tokenName}\" through the WHM HTTPS API");
+
+        return (string) $token;
+    }
     protected function connectSsh(string $host, int $port, string $username, ?string $password, ?string $privateKey): SSH2
     {
         // SFTP extends SSH2: same exec() API, plus put() for secret-safe uploads.
