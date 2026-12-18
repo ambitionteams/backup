@@ -27,7 +27,7 @@ class ServerAutoProvisioner
     private const RUNNER_USER = 'backup-runner';
 
     /** Restic release used when the OS has no restic package. */
-    public const RESTIC_VERSION = '0.17.3';
+    public const RESTIC_VERSION = '0.20.0';
 
     /**
      * Downloads the official restic release, checks it against the release's
@@ -176,19 +176,27 @@ SH;
             ]), 'Could not create the backup-runner user');
             $this->note("Created user {$runnerUser} with a new RSA-4096 key and limited sudo rights");
 
+            $this->runOrFail($ssh, 'test -x /usr/bin/sudo || command -v sudo', 'sudo is not installed on this server (it is needed for the backup-runner user). Install the "sudo" package, then press Retry Setup.');
+            $this->excludeFromCageFs($ssh, $runnerUser);
+
             // 3. Restic (only installs a package, never restarts web/DB services)
             $ssh->setTimeout(300);
             $ssh->exec('command -v restic >/dev/null 2>&1 || { (dnf install -y epel-release && dnf install -y restic) >/dev/null 2>&1 || (yum install -y epel-release && yum install -y restic) >/dev/null 2>&1 || (apt-get update -qq && apt-get install -y restic) >/dev/null 2>&1; }');
             $resticVersion = trim((string) $ssh->exec('PATH=/usr/local/bin:$PATH restic version 2>/dev/null'));
-            if ($resticVersion === '') {
-                // No package available (e.g. CloudLinux without EPEL): use the official static binary.
-                $this->note('Restic package not available; installing the official restic '.self::RESTIC_VERSION.' binary from GitHub');
+            if (! str_contains($resticVersion, 'restic '.self::RESTIC_VERSION.' ')) {
+                // Missing or older than the tested release (OS packages are often old): install the
+                // official binary to /usr/local/bin, which comes first in PATH. Nothing else changes.
+                $this->note(($resticVersion === '' ? 'Restic not installed' : "Found {$resticVersion}").'; installing the official restic '.self::RESTIC_VERSION.' binary from GitHub');
                 $out = (string) $ssh->exec("( ".self::resticBinaryInstallScript()."\n) 2>&1");
-                $resticVersion = trim((string) $ssh->exec('PATH=/usr/local/bin:$PATH restic version 2>/dev/null'));
-                if ($resticVersion === '') {
+                $newVersion = trim((string) $ssh->exec('PATH=/usr/local/bin:$PATH restic version 2>/dev/null'));
+                if ($newVersion === '' && $resticVersion === '') {
                     $tail = implode(' | ', array_slice(array_filter(array_map('trim', explode("\n", $out))), -3));
                     throw new RuntimeException('Restic could not be installed (dnf/yum/apt and GitHub download failed). '.$tail.' Install it manually: see the BackupGuard README, then press Retry Setup.');
                 }
+                if (! str_contains($newVersion, 'restic '.self::RESTIC_VERSION.' ')) {
+                    $this->note('Could not upgrade restic from GitHub; keeping '.($newVersion ?: $resticVersion));
+                }
+                $resticVersion = $newVersion ?: $resticVersion;
             }
             $ssh->setTimeout(600);
             $borgVersion = trim((string) $ssh->exec('borg --version 2>/dev/null')) ?: null;
@@ -241,7 +249,16 @@ SH;
                 $this->note('cPanel plugin not installed: '.$e->getMessage());
             }
 
-            // 7. Done: forget the root password
+            // 7. Self-test through the exact path backups use: dashboard -> ssh backup-runner -> sudo wrapper
+            if ($sshOverride === null) {
+                $test = app(SshRunner::class)->run($server->fresh(), 'echo backupguard-selftest-ok', [], 60);
+                if (! str_contains($test['stdout'], 'backupguard-selftest-ok')) {
+                    throw new RuntimeException('Self-test failed (dashboard -> backup-runner -> sudo wrapper): '.Str::limit(trim($test['stderr'].' '.$test['stdout']), 300));
+                }
+                $this->note('Self-test OK: backup-runner can run the backup wrapper');
+            }
+
+            // 8. Done: forget the root password
             $server->update([
                 'cpanel_plugin_installed' => $pluginInstalled,
                 'encrypted_root_password' => null,
@@ -326,6 +343,8 @@ SH;
             }
 
             $home = "/home/{$runnerUser}";
+            $ssh->exec(sprintf('id %1$s >/dev/null 2>&1 || useradd -m -s /bin/bash %1$s', escapeshellarg($runnerUser)));
+            $this->excludeFromCageFs($ssh, $runnerUser);
             $this->runOrFail($ssh, implode(' && ', [
                 sprintf('(id %1$s >/dev/null 2>&1 || useradd -m -s /bin/bash %1$s)', escapeshellarg($runnerUser)),
                 "mkdir -p {$home}/.ssh && chmod 700 {$home}/.ssh",
@@ -625,6 +644,21 @@ SH;
     protected function note(string $line): void
     {
         $this->log[] = now()->format('H:i:s').' '.$line;
+    }
+
+    /**
+     * CloudLinux CageFS puts new users in a cage without sudo, which breaks the backup wrapper.
+     * Exclude only the backup-runner user (no restart, other users are untouched).
+     */
+    protected function excludeFromCageFs(SSH2 $ssh, string $user): void
+    {
+        $out = trim((string) $ssh->exec(sprintf(
+            'if command -v cagefsctl >/dev/null 2>&1; then cagefsctl --disable %1$s >/dev/null 2>&1; cagefsctl --user-status %1$s 2>&1; else echo no-cagefs; fi',
+            escapeshellarg($user)
+        )));
+        if ($out !== 'no-cagefs') {
+            $this->note("CloudLinux CageFS: {$user} excluded from CageFS (status: ".Str::limit($out, 60).')');
+        }
     }
 
     /**
