@@ -277,6 +277,17 @@ class ServerAutoProvisioner
             )));
             $this->note("Destination {$bucket} ({$freeGb} GB free); backups go to {$vaultDir}");
 
+            // A cPanel (or any non-root) account login: store backups in that account itself.
+            if (trim((string) $ssh->exec('id -u')) !== '0') {
+                $this->prepareAccountVault($ssh, $repo, $bucket, $vaultDir, $publicKeyLine);
+                $repo->update([
+                    'encrypted_ssh_private_key' => $privateKeyPem,
+                    'encrypted_ssh_password' => null, // account password no longer needed
+                ]);
+
+                return $this->finishVault($repo);
+            }
+
             $home = "/home/{$runnerUser}";
             $this->runOrFail($ssh, implode(' && ', [
                 sprintf('(id %1$s >/dev/null 2>&1 || useradd -m -s /bin/bash %1$s)', escapeshellarg($runnerUser)),
@@ -303,22 +314,69 @@ class ServerAutoProvisioner
                 'encrypted_ssh_password' => null, // root password no longer needed
             ]);
 
-            foreach (WhmServer::where('provisioning_status', 'ready')->get() as $server) {
-                try {
-                    $this->linkServerToVault($server, $repo->fresh());
-                } catch (\Throwable $e) {
-                    $this->note("Could not link {$server->hostname}: {$e->getMessage()}");
-                }
-            }
-
-            $repo->update(['provisioning_status' => 'ready', 'provisioning_log' => implode("\n", $this->log)]);
-
-            return $repo->fresh();
+            return $this->finishVault($repo);
         } catch (\Throwable $e) {
             $this->note('FAILED: '.$e->getMessage());
             $repo->update(['provisioning_status' => 'failed', 'provisioning_log' => implode("\n", $this->log)]);
             throw $e;
         }
+    }
+
+    /**
+     * Destination given as a cPanel account login instead of root: backups live in a
+     * folder inside that account's home, written over SFTP as that account. Nothing on
+     * the server outside the account is touched, and the key we add can only be used
+     * for SFTP (no shell, no port forwarding).
+     */
+    protected function prepareAccountVault(SSH2 $ssh, StorageRepository $repo, string $bucket, string $vaultDir, string $publicKeyLine): void
+    {
+        $user = (string) $repo->ssh_username;
+        $home = rtrim(trim((string) $ssh->exec('printf %s "$HOME"')), '/');
+
+        if ($home === '' || ! str_starts_with($home, '/')) {
+            throw new RuntimeException("Could not read the home folder of {$user}.");
+        }
+        if (! str_starts_with($bucket.'/', $home.'/') || $bucket === $home) {
+            throw new RuntimeException("With a cPanel account login the path must be a folder inside its home, for example {$home}/backups (you gave {$bucket}).");
+        }
+        // Keep backups away from the account's website files and mail.
+        foreach (['public_html', 'www', 'mail', 'etc', '.ssh', 'tmp'] as $reserved) {
+            if (str_starts_with($bucket.'/', "{$home}/{$reserved}/")) {
+                throw new RuntimeException("Do not store backups inside {$home}/{$reserved}. Use a separate folder such as {$home}/backups.");
+            }
+        }
+
+        $this->runOrFail($ssh, implode(' && ', [
+            'umask 077',
+            sprintf('mkdir -p %1$s && chmod 700 %2$s %1$s', escapeshellarg($vaultDir), escapeshellarg($bucket)),
+            'mkdir -p "$HOME/.ssh" && chmod 700 "$HOME/.ssh"',
+            // "restrict": the key works for SFTP only (no pty, no forwarding).
+            sprintf('printf %s >> "$HOME/.ssh/authorized_keys"', escapeshellarg('restrict '.$publicKeyLine."\n")),
+            'sort -u "$HOME/.ssh/authorized_keys" -o "$HOME/.ssh/authorized_keys"',
+            'chmod 600 "$HOME/.ssh/authorized_keys"',
+            sprintf('touch %1$s && rm -f %1$s', escapeshellarg($vaultDir.'/.write-test')),
+        ]), 'Could not prepare the destination folder in the cPanel account');
+
+        $this->note("Using cPanel account {$user}: backups are written to {$vaultDir} over SFTP; nothing outside this account is changed");
+        $this->note("Make sure the account's disk quota is large enough (or unlimited) and that WHM's own backup skips {$bucket}");
+    }
+
+    /**
+     * Connect every ready WHM server to the new destination and mark it ready.
+     */
+    protected function finishVault(StorageRepository $repo): StorageRepository
+    {
+        foreach (WhmServer::where('provisioning_status', 'ready')->get() as $server) {
+            try {
+                $this->linkServerToVault($server, $repo->fresh());
+            } catch (\Throwable $e) {
+                $this->note("Could not link {$server->hostname}: {$e->getMessage()}");
+            }
+        }
+
+        $repo->update(['provisioning_status' => 'ready', 'provisioning_log' => implode("\n", $this->log)]);
+
+        return $repo->fresh();
     }
 
     /**
@@ -548,6 +606,6 @@ class ServerAutoProvisioner
             return $ssh;
         }
 
-        throw new RuntimeException("SSH login failed for {$username}@{$host}:{$port}. Check the IP, SSH port and root password.");
+        throw new RuntimeException("SSH login failed for {$username}@{$host}:{$port}. Check the IP, SSH port, username and password. For a cPanel account, shell (SSH) access must be enabled in WHM > Manage Shell Access.");
     }
 }

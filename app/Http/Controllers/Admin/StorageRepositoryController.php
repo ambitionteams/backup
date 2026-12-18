@@ -35,7 +35,7 @@ class StorageRepositoryController extends Controller
         $validated = $request->validate([
             'name' => ['nullable', 'string', 'max:120'],
             'ssh_host' => ['required', 'string', 'max:255', 'regex:/^[a-zA-Z0-9.\-]+$/'],
-            'root_username' => ['required', 'string', 'max:64'],
+            'root_username' => ['required', 'string', 'max:64', 'regex:/^[A-Za-z_][A-Za-z0-9._-]*$/'],
             'root_password' => ['required', 'string', 'max:255'],
             'path' => ['required', 'string', 'max:255'],
             'ssh_port' => ['nullable', 'integer', 'min:1', 'max:65535'],
@@ -95,7 +95,7 @@ class StorageRepositoryController extends Controller
     {
         $validated = $request->validate([
             'root_password' => ['required', 'string', 'max:255'],
-            'root_username' => ['nullable', 'string', 'max:64'],
+            'root_username' => ['nullable', 'string', 'max:64', 'regex:/^[A-Za-z_][A-Za-z0-9._-]*$/'],
         ]);
 
         $repository->update([

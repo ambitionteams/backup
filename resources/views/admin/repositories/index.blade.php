@@ -7,7 +7,7 @@
     <div x-data="{ showAdd: {{ $errors->any() ? 'true' : 'false' }} }" class="space-y-6">
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <p class="text-xs text-slate-500">
-                Where backups are stored, like a JetBackup destination: a backup server, its root login and a folder path. The user, SSH key and encryption password are created automatically.
+                Where backups are stored, like a JetBackup destination: a backup server, a login (root, or a cPanel account on that server) and a folder path. The SSH key and encryption password are created automatically.
             </p>
             <button @click="showAdd = !showAdd" class="noc-btn-primary shrink-0">
                 <i data-lucide="plus" class="w-4 h-4"></i>
@@ -27,17 +27,17 @@
                     <input type="text" name="ssh_host" value="{{ old('ssh_host') }}" required class="noc-input" placeholder="10.20.30.50">
                 </div>
                 <div>
-                    <label class="block text-xs font-semibold text-slate-700 mb-1">Root Username</label>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Username <span class="font-normal text-slate-400">(root or a cPanel account)</span></label>
                     <input type="text" name="root_username" value="{{ old('root_username', 'root') }}" required class="noc-input">
                 </div>
                 <div>
-                    <label class="block text-xs font-semibold text-slate-700 mb-1">Root Password</label>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Password</label>
                     <input type="password" name="root_password" required autocomplete="new-password" class="noc-input">
                 </div>
                 <div class="md:col-span-3">
                     <label class="block text-xs font-semibold text-slate-700 mb-1">Backup Path on that server</label>
                     <input type="text" name="path" value="{{ old('path', '/backup/backupguard') }}" required class="noc-input font-mono" placeholder="/backup/backupguard">
-                    <p class="mt-1 text-[11px] text-slate-500">Folder is created if missing. Backups go into a <code>backupguard</code> sub-folder inside it; anything already in this path is left untouched.</p>
+                    <p class="mt-1 text-[11px] text-slate-500">Folder is created if missing. Backups go into a <code>backupguard</code> sub-folder inside it; anything already in this path is left untouched.<br>With a cPanel account login, use a folder inside that account, for example <code>/home/USERNAME/backups</code> (not inside <code>public_html</code> or <code>mail</code>). The account needs SSH access enabled in WHM.</p>
                 </div>
 
                 <div class="md:col-span-3">
@@ -54,9 +54,9 @@
                     <div class="font-semibold text-slate-800 mb-2">What happens automatically</div>
                     <ol class="list-decimal ml-4 space-y-1">
                         <li>Creates the path and a <code>backupguard</code> sub-folder in it. Other folders on the server are not touched.</li>
-                        <li>Creates a <code>backup-runner</code> user that can write only to that folder, with its own SSH key.</li>
+                        <li>With root: creates a <code>backup-runner</code> user that can write only to that folder. With a cPanel account: uses that account, and nothing outside it is changed. Either way a new SSH key is added that works for file transfer (SFTP) only.</li>
                         <li>Generates a random encryption password for the backups and stores it encrypted.</li>
-                        <li>Connects every WHM server that is already set up, then deletes the stored root password.</li>
+                        <li>Connects every WHM server that is already set up, then deletes the stored password.</li>
                         <li>Keeps a rolling 7 days of backups.</li>
                     </ol>
                 </div>
@@ -114,8 +114,8 @@
                     @if($ps === 'failed')
                         <form method="POST" action="{{ route('admin.repositories.reprovision', $repo) }}" class="flex flex-wrap items-center gap-2">
                             @csrf
-                            <input type="text" name="root_username" value="root" class="noc-input text-xs py-1.5 w-24">
-                            <input type="password" name="root_password" required placeholder="Root password" autocomplete="new-password" class="noc-input text-xs py-1.5 w-48">
+                            <input type="text" name="root_username" value="{{ $repo->ssh_username && $repo->ssh_username !== 'backup-runner' ? $repo->ssh_username : 'root' }}" class="noc-input text-xs py-1.5 w-28">
+                            <input type="password" name="root_password" required placeholder="Password" autocomplete="new-password" class="noc-input text-xs py-1.5 w-48">
                             <button type="submit" class="noc-btn-primary text-xs">Retry Setup</button>
                         </form>
                     @endif
