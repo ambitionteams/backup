@@ -45,6 +45,11 @@
                                 <span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold {{ $snap->status === 'verified' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-rose-50 text-rose-700 border border-rose-200' }}">
                                     {{ ucfirst($snap->status) }}
                                 </span>
+                                @if($snap->error_message)
+                                    <div class="mt-1 text-[11px] text-rose-700 max-w-xs break-words" title="{{ $snap->error_message }}">{{ \Illuminate\Support\Str::limit($snap->error_message, 120) }}</div>
+                                @endif
+                                <span class="hidden">
+                                </span>
                             </td>
                             <td class="px-4 py-3 font-mono text-slate-500">{{ $snap->snapshot_time?->format('Y-m-d H:i') }}</td>
                             <td class="px-4 py-3 text-right">

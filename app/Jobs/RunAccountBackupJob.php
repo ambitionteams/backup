@@ -10,16 +10,24 @@ use App\Services\Backup\ResticProcessRunner;
 use App\Services\Backup\SshRunner;
 use App\Services\Domain\AccountFilterService;
 use App\Services\Security\SecurityLogger;
+use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Queue\Middleware\WithoutOverlapping;
 use Illuminate\Support\Facades\Redis;
 
-class RunAccountBackupJob implements ShouldQueue
+class RunAccountBackupJob implements ShouldBeUnique, ShouldQueue
 {
     use Queueable;
 
-    public int $tries = 5;
+    // Waiting for a lower server load is not a failure: retry freely until retryUntil(),
+    // but give up after 3 real errors.
+    public int $tries = 0;
+
+    public int $maxExceptions = 3;
+
+    /** One queued/running backup per account at a time (repeated Start clicks are ignored). */
+    public int $uniqueFor = 43200;
 
     // Large (>20 GB) accounts can take hours; must stay below the queue's retry_after.
     public int $timeout = 21600;
@@ -29,6 +37,39 @@ class RunAccountBackupJob implements ShouldQueue
         public readonly string $trigger = 'scheduled'
     ) {
         $this->onQueue($trigger === 'manual' ? 'backups-high' : 'backups-default');
+    }
+
+    public function uniqueId(): string
+    {
+        return $this->cpanelAccountId;
+    }
+
+    public function retryUntil(): \DateTimeInterface
+    {
+        return now()->addHours(20);
+    }
+
+    /** @return list<int> */
+    public function backoff(): array
+    {
+        return [300, 900];
+    }
+
+    /**
+     * Called once the job has finally failed (3 errors, timeout or out of retry time).
+     */
+    public function failed(?\Throwable $e): void
+    {
+        CpanelAccount::whereKey($this->cpanelAccountId)->update([
+            'last_backup_status' => 'failed',
+            'last_backup_error' => self::errorText($e?->getMessage() ?: 'Backup job failed.'),
+            'last_backup_attempt_at' => now(),
+        ]);
+    }
+
+    public static function errorText(string $message): string
+    {
+        return mb_substr(trim($message), 0, 2000);
     }
 
     public function middleware(): array
@@ -61,19 +102,43 @@ class RunAccountBackupJob implements ShouldQueue
         // 1. Pre-backup >20GB guard (FR-2.2)
         $eval = $filterService->enforceAndPersist($account, $server, 'pre_backup_guard');
         if (! $eval['eligible']) {
+            $account->update([
+                'last_backup_status' => 'skipped',
+                'last_backup_error' => 'Not backed up: '.($eval['reason'] ?? 'not eligible'),
+            ]);
+
             return;
         }
 
         // 2. Per-server load throttling (FR-3.2)
-        $load = $sshRunner->getLoadAverage($server);
+        try {
+            $load = $sshRunner->getLoadAverage($server);
+        } catch (\Throwable $e) {
+            $account->update([
+                'last_backup_status' => 'failed',
+                'last_backup_error' => self::errorText("Could not connect to {$server->hostname}: ".$e->getMessage()),
+                'last_backup_attempt_at' => now(),
+            ]);
+            throw $e;
+        }
         $server->update(['last_load_avg' => $load]);
 
         if ($load > $server->max_load_threshold) {
             $backoff = (int) config('backupserver.load_backoff_seconds', 180);
+            $account->update([
+                'last_backup_status' => 'waiting',
+                'last_backup_error' => "Server load {$load} is above the limit {$server->max_load_threshold}; retrying in ".intdiv($backoff, 60).' min.',
+            ]);
             $this->release($backoff);
 
             return;
         }
+
+        $account->update([
+            'last_backup_status' => 'running',
+            'last_backup_error' => null,
+            'last_backup_attempt_at' => now(),
+        ]);
 
         // 3. Per-server Redis Funnel concurrency limit (max 2 concurrent backups per whm_server_id)
         $executeBackup = function () use ($account, $server, $repository, $resticRunner, $borgRunner, $securityLogger): void {
@@ -115,6 +180,7 @@ class RunAccountBackupJob implements ShouldQueue
                 $account->update([
                     'last_backup_at' => now(),
                     'last_backup_status' => $verified ? 'verified' : 'failed',
+                    'last_backup_error' => $verified ? null : 'Backup was saved but the integrity check (restic check) failed.',
                 ]);
 
                 $securityLogger->log(
@@ -134,7 +200,10 @@ class RunAccountBackupJob implements ShouldQueue
                     'status' => 'failed',
                     'error_message' => $e->getMessage(),
                 ]);
-                $account->update(['last_backup_status' => 'failed']);
+                $account->update([
+                    'last_backup_status' => 'failed',
+                    'last_backup_error' => self::errorText($e->getMessage()),
+                ]);
                 throw $e;
             }
         };

@@ -7,7 +7,7 @@
     <div x-data="{ overrideAccount: null, overrideName: '', overrideCurrent: false }" class="space-y-5">
         <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
             <div class="flex flex-wrap items-center gap-1.5">
-                @foreach(['all' => 'All Accounts', 'eligible' => 'Eligible', 'excluded' => 'Excluded >20GB', 'override' => 'Oversize Override', 'orphaned' => 'Orphaned (Soft-Deleted)'] as $key => $label)
+                @foreach(['all' => 'All Accounts', 'eligible' => 'Eligible', 'excluded' => 'Excluded >20GB', 'override' => 'Oversize Override', 'orphaned' => 'Orphaned (Soft-Deleted)', 'in_progress' => 'Backup in progress', 'failed' => 'Backup failed'] as $key => $label)
                     <a href="{{ route('admin.accounts.index', ['filter' => $key, 'q' => $search]) }}"
                        class="px-3.5 py-1.5 rounded-xl text-xs font-semibold transition {{ $filter === $key ? 'bg-blue-600 text-white shadow-sm shadow-blue-600/25' : 'bg-white text-slate-600 hover:bg-blue-50 hover:text-blue-700 border border-slate-200' }}">
                         {{ $label }}
@@ -60,8 +60,9 @@
                                         <span class="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-mono font-semibold text-[11px]">ELIGIBLE</span>
                                     @endif
                                 </td>
-                                <td class="px-4 py-3 text-slate-500 font-mono">
-                                    {{ $account->last_backup_at ? $account->last_backup_at->diffForHumans() : 'Never' }}
+                                <td class="px-4 py-3 text-slate-500 font-mono max-w-xs">
+                                    @include('admin.partials.backup-status', ['account' => $account])
+                                    <div>{{ $account->last_backup_at ? 'Last OK: '.$account->last_backup_at->diffForHumans() : 'Never backed up' }}</div>
                                     <div class="text-[11px] text-slate-400">{{ $account->snapshots_count }} snapshots</div>
                                 </td>
                                 <td class="px-4 py-3 text-right">

@@ -21,7 +21,7 @@ class CpanelAccountController extends Controller
     public function index(Request $request): View
     {
         $validated = $request->validate([
-            'filter' => ['nullable', 'string', 'in:all,excluded,override,eligible,orphaned'],
+            'filter' => ['nullable', 'string', 'in:all,excluded,override,eligible,orphaned,failed,in_progress'],
             'q' => ['nullable', 'string', 'max:100'],
         ]);
 
@@ -41,6 +41,10 @@ class CpanelAccountController extends Controller
             });
         } elseif ($filter === 'orphaned') {
             $query->onlyTrashed();
+        } elseif ($filter === 'failed') {
+            $query->where('last_backup_status', 'failed');
+        } elseif ($filter === 'in_progress') {
+            $query->whereIn('last_backup_status', ['queued', 'running', 'waiting']);
         }
 
         if ($search !== '') {
@@ -94,6 +98,9 @@ class CpanelAccountController extends Controller
             ]);
         }
 
+        if ($account->last_backup_status !== 'running') {
+            $account->update(['last_backup_status' => 'queued', 'last_backup_error' => null]);
+        }
         RunAccountBackupJob::dispatch($account->id, 'manual');
 
         return back()->with('status', "Manual backup queued on backups-high for {$account->username}.");

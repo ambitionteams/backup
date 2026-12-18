@@ -21,7 +21,9 @@ class DispatchServerBackupsJob implements ShouldQueue
     public function handle(AccountFilterService $filterService): void
     {
         $server = WhmServer::find($this->whmServerId);
-        if (! $server || $server->status !== 'active' || ! $server->backups_enabled) {
+        // Only an admin-set "maintenance" status pauses backups. An "unreachable" health probe
+        // must not silently skip the night: each backup reports its own connection error instead.
+        if (! $server || $server->status === 'maintenance' || ! $server->backups_enabled) {
             return;
         }
 
@@ -32,6 +34,13 @@ class DispatchServerBackupsJob implements ShouldQueue
             $eval = $filterService->enforceAndPersist($account, $server, 'scheduler');
             if (! $eval['eligible']) {
                 continue;
+            }
+
+            // A backup that is really still running keeps its status; a stale one (worker killed) is re-queued.
+            $stillRunning = $account->last_backup_status === 'running'
+                && $account->last_backup_attempt_at?->gt(now()->subHours(7));
+            if (! $stillRunning) {
+                $account->update(['last_backup_status' => 'queued', 'last_backup_error' => null]);
             }
 
             RunAccountBackupJob::dispatch($account->id, $this->highPriority ? 'manual' : 'scheduled')

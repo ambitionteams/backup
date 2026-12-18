@@ -26,7 +26,15 @@ class WhmServerController extends Controller
 
     public function index(): View
     {
-        $servers = WhmServer::with('storageRepository')->withCount('cpanelAccounts')->orderBy('name')->get();
+        $servers = WhmServer::with('storageRepository')
+            ->withCount([
+                'cpanelAccounts',
+                'cpanelAccounts as backups_ok_count' => fn ($q) => $q->where('last_backup_status', 'verified'),
+                'cpanelAccounts as backups_failed_count' => fn ($q) => $q->where('last_backup_status', 'failed'),
+                'cpanelAccounts as backups_running_count' => fn ($q) => $q->where('last_backup_status', 'running'),
+                'cpanelAccounts as backups_pending_count' => fn ($q) => $q->whereIn('last_backup_status', ['queued', 'waiting']),
+            ])
+            ->orderBy('name')->get();
         $destinations = StorageRepository::where('is_active', true)->orderByDesc('is_default')->orderBy('name')->get();
 
         return view('admin.servers.index', compact('servers', 'destinations'));

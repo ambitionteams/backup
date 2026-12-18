@@ -108,6 +108,11 @@
                                     </details>
                                 @endif
                             </div>
+                            @if($server->status === 'unreachable' && $server->last_health_error)
+                                <div class="text-[11px] text-rose-700 bg-rose-50 border border-rose-200 rounded-md px-2 py-1 mt-1 break-words">
+                                    Health check failed{{ $server->last_health_check_at ? ' ('.$server->last_health_check_at->diffForHumans().')' : '' }}: {{ \Illuminate\Support\Str::limit($server->last_health_error, 400) }}
+                                </div>
+                            @endif
                             @if($ps === 'failed')
                                 <form method="POST" action="{{ route('admin.servers.reprovision', $server) }}" class="flex flex-wrap items-center gap-2 pt-1">
                                     @csrf
@@ -152,6 +157,16 @@
                                 <span class="px-2 py-0.5 rounded-md text-[11px] font-semibold border bg-slate-50 text-slate-600 border-slate-200">Not started</span>
                             @endif
                         </div>
+                        @if($server->backups_ok_count + $server->backups_failed_count + $server->backups_running_count + $server->backups_pending_count > 0)
+                            <div class="flex flex-wrap items-center gap-2 mb-3 text-[11px] font-semibold">
+                                <span class="text-slate-500 font-normal">Backups:</span>
+                                <a href="{{ route('admin.accounts.index', ['filter' => 'eligible', 'q' => '']) }}" class="px-2 py-0.5 rounded-md border bg-emerald-50 text-emerald-700 border-emerald-200">{{ $server->backups_ok_count }} OK</a>
+                                <a href="{{ route('admin.accounts.index', ['filter' => 'in_progress']) }}" class="px-2 py-0.5 rounded-md border bg-blue-50 text-blue-700 border-blue-200">{{ $server->backups_running_count }} running</a>
+                                <a href="{{ route('admin.accounts.index', ['filter' => 'in_progress']) }}" class="px-2 py-0.5 rounded-md border bg-slate-50 text-slate-600 border-slate-200">{{ $server->backups_pending_count }} queued</a>
+                                <a href="{{ route('admin.accounts.index', ['filter' => 'failed']) }}" class="px-2 py-0.5 rounded-md border {{ $server->backups_failed_count ? 'bg-rose-50 text-rose-700 border-rose-200' : 'bg-slate-50 text-slate-500 border-slate-200' }}">{{ $server->backups_failed_count }} failed</a>
+                                <span class="text-slate-400 font-normal">· click a number to see the accounts and the reason</span>
+                            </div>
+                        @endif
 
                         @if($destinations->isEmpty())
                             <p class="text-xs text-slate-500">

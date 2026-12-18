@@ -38,6 +38,8 @@ class CpanelAccount extends Model
         'databases_meta',
         'last_backup_at',
         'last_backup_status',
+        'last_backup_error',
+        'last_backup_attempt_at',
     ];
 
     protected $hidden = [
@@ -59,6 +61,7 @@ class CpanelAccount extends Model
             'addon_domains' => 'array',
             'databases_meta' => 'array',
             'last_backup_at' => 'datetime',
+            'last_backup_attempt_at' => 'datetime',
         ];
     }
 
