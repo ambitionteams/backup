@@ -106,18 +106,25 @@ class SyncWhmAccountsJob implements ShouldQueue
             ]);
             $account->save();
 
-            // Enrich add-on domains and DB metadata softly (non-fatal if UAPI returns empty)
-            try {
-                $account->update([
-                    'addon_domains' => $whmApiClient->listAddonDomains($server, $account->username),
-                    'databases_meta' => $whmApiClient->listDatabases($server, $account->username),
-                ]);
-            } catch (\Throwable) {
-                // Keep sync resilient even if a single account's UAPI fails
+            $decision = $filterService->enforceAndPersist($account, $server, 'sync');
+
+            // Domains/DB list are only needed for accounts that are actually backed up;
+            // skipping the rest keeps sync fast and light on shared hosting.
+            if ($decision['eligible'] ?? false) {
+                try {
+                    $account->update([
+                        'addon_domains' => $whmApiClient->listAddonDomains($server, $account->username),
+                        'databases_meta' => $whmApiClient->listDatabases($server, $account->username),
+                    ]);
+                } catch (\Throwable) {
+                    // Keep sync resilient even if a single account's UAPI fails
+                }
             }
 
-            $filterService->enforceAndPersist($account, $server, 'sync');
+            unset($account, $decision);
         }
+        unset($remoteAccounts);
+        gc_collect_cycles();
 
         // Soft-delete orphaned / terminated cPanel accounts (FR-1.2)
         $orphaned = CpanelAccount::query()

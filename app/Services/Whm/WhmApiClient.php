@@ -15,6 +15,9 @@ class WhmApiClient
 {
     private ?Client $mockClient = null;
 
+    /** @var array<string, Client> one reused HTTP client (and connection) per server and token */
+    private array $clients = [];
+
     public function setClient(Client $client): self
     {
         $this->mockClient = $client;
@@ -26,6 +29,11 @@ class WhmApiClient
     {
         if ($this->mockClient !== null) {
             return $this->mockClient;
+        }
+
+        $cacheKey = $server->id.'|'.$server->hostname.'|'.md5((string) $server->encrypted_whm_token);
+        if (isset($this->clients[$cacheKey])) {
+            return $this->clients[$cacheKey];
         }
 
         $stack = HandlerStack::create();
@@ -43,7 +51,7 @@ class WhmApiClient
             fn (int $retries): int => 500 * ($retries + 1)
         ));
 
-        return new Client([
+        return $this->clients[$cacheKey] = new Client([
             'base_uri' => "https://{$server->hostname}:{$server->whm_port}/json-api/",
             'handler' => $stack,
             'verify' => true, // SEC: Mandatory TLS certificate validation
