@@ -93,6 +93,31 @@
         </header>
 
         <main class="flex-1 p-6 space-y-6 max-w-7xl w-full mx-auto">
+            @php
+                // Jobs left waiting for minutes mean no queue worker / cron is running.
+                $stuckJobs = 0;
+                if (config('queue.default') === 'database') {
+                    try {
+                        $stuckJobs = \Illuminate\Support\Facades\DB::table(config('queue.connections.database.table', 'jobs'))
+                            ->whereNull('reserved_at')
+                            ->where('available_at', '<', now()->subMinutes(3)->getTimestamp())
+                            ->count();
+                    } catch (\Throwable) {
+                        $stuckJobs = 0;
+                    }
+                }
+            @endphp
+            @if($stuckJobs > 0)
+                <div class="rounded-xl bg-amber-50 border border-amber-300 px-4 py-3 text-sm text-amber-900 space-y-1 shadow-sm">
+                    <div class="flex items-center gap-2 font-semibold">
+                        <i data-lucide="alert-triangle" class="w-4 h-4 text-amber-600 shrink-0"></i>
+                        {{ $stuckJobs }} background job(s) have been waiting for more than 3 minutes: the background worker is not running.
+                    </div>
+                    <div>Add this cron job (cPanel → Cron Jobs, every minute):</div>
+                    <code class="block p-2 bg-white border border-amber-200 rounded font-mono text-xs break-all">* * * * * cd {{ base_path() }} &amp;&amp; php artisan schedule:run &gt;&gt; /dev/null 2&gt;&amp;1</code>
+                </div>
+            @endif
+
             @if(session('status'))
                 <div class="rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-3 text-sm text-emerald-800 flex items-center gap-2.5 shadow-sm">
                     <i data-lucide="check-circle-2" class="w-4 h-4 text-emerald-600 shrink-0"></i>

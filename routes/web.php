@@ -42,6 +42,7 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'admin.ip'])->group(
     Route::get('/servers', [WhmServerController::class, 'index'])->name('servers.index');
     Route::post('/servers', [WhmServerController::class, 'store'])->name('servers.store');
     Route::put('/servers/{server}', [WhmServerController::class, 'update'])->name('servers.update');
+    Route::post('/servers/{server}/test-connection', [WhmServerController::class, 'testConnection'])->name('servers.test');
     Route::post('/servers/{server}/health-check', [WhmServerController::class, 'healthCheck'])->name('servers.health');
     Route::post('/servers/{server}/sync', [WhmServerController::class, 'syncAccounts'])->name('servers.sync');
     Route::post('/servers/{server}/dispatch-backups', [WhmServerController::class, 'dispatchBackups'])->name('servers.dispatch');
@@ -50,6 +51,7 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'admin.ip'])->group(
 
     Route::get('/repositories', [StorageRepositoryController::class, 'index'])->name('repositories.index');
     Route::post('/repositories', [StorageRepositoryController::class, 'store'])->name('repositories.store');
+    Route::post('/repositories/{repository}/test-connection', [StorageRepositoryController::class, 'testConnection'])->name('repositories.test');
     Route::post('/repositories/{repository}/reprovision', [StorageRepositoryController::class, 'reprovision'])->name('repositories.reprovision');
 
     Route::get('/accounts', [CpanelAccountController::class, 'index'])->name('accounts.index');

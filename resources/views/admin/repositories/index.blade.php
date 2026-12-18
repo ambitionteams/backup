@@ -119,6 +119,12 @@
                             <button type="submit" class="noc-btn-primary text-xs">Retry Setup</button>
                         </form>
                     @endif
+                    @if($repo->ssh_host)
+                        <form method="POST" action="{{ route('admin.repositories.test', $repo) }}">
+                            @csrf
+                            <button type="submit" class="noc-btn-secondary text-xs">Test Connection</button>
+                        </form>
+                    @endif
                     <div class="pt-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
                         <span>Retention: <strong class="text-slate-900">{{ $repo->keepWithinDays() }}-day rolling</strong></span>
                         <span>{{ $repo->accounts_count }} accounts · {{ $repo->snapshots_count }} snapshots</span>

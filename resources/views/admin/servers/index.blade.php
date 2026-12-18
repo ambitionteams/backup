@@ -118,6 +118,10 @@
                         </div>
 
                         <div class="flex flex-wrap items-center gap-2">
+                            <form method="POST" action="{{ route('admin.servers.test', $server) }}">
+                                @csrf
+                                <button type="submit" class="noc-btn-secondary text-xs">Test Connection</button>
+                            </form>
                             <form method="POST" action="{{ route('admin.servers.health', $server) }}">
                                 @csrf
                                 <button type="submit" class="noc-btn-secondary text-xs">Health Probe</button>

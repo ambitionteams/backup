@@ -245,4 +245,35 @@ class WhmServerController extends Controller
 
         return back()->with('status', "Immediate backup run queued for eligible accounts on {$server->hostname}.");
     }
+    /**
+     * Test SSH (root password before setup, backup-runner key after) and the WHM port, right now.
+     */
+    public function testConnection(WhmServer $server, ServerAutoProvisioner $provisioner): RedirectResponse
+    {
+        $useKey = empty($server->encrypted_root_password) && ! empty($server->encrypted_ssh_private_key);
+        $username = $useKey ? ($server->ssh_runner_user ?: 'backup-runner') : ($server->whm_username ?: 'root');
+
+        try {
+            $lines = $provisioner->testConnection(
+                $server->hostname,
+                (int) ($server->ssh_port ?: 22),
+                $username,
+                $useKey ? null : $server->encrypted_root_password,
+                $useKey ? $server->encrypted_ssh_private_key : null
+            );
+        } catch (\Throwable $e) {
+            return back()->withErrors(['test' => "Connection test for {$server->hostname} failed: {$e->getMessage()}"]);
+        }
+
+        $whmPort = (int) ($server->whm_port ?: 2087);
+        $socket = @fsockopen($server->hostname, $whmPort, $errno, $errstr, 8);
+        if ($socket) {
+            fclose($socket);
+            $lines[] = "WHM port {$whmPort} is reachable.";
+        } else {
+            $lines[] = "WHM port {$whmPort} is NOT reachable from this dashboard ({$errstr}).";
+        }
+
+        return back()->with('status', "Connection test for {$server->hostname} passed. ".implode(' ', $lines));
+    }
 }

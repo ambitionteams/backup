@@ -590,6 +590,46 @@ class ServerAutoProvisioner
         $this->log[] = now()->format('H:i:s').' '.$line;
     }
 
+    /**
+     * Read-only check that a login works (and, if given, what state a folder is in).
+     * Runs immediately, without the queue, and changes nothing on the remote server.
+     *
+     * @return list<string> human-readable result lines
+     */
+    public function testConnection(string $host, int $port, string $username, ?string $password, ?string $privateKey, ?string $path = null, ?SSH2 $sshOverride = null): array
+    {
+        $started = microtime(true);
+        $ssh = $sshOverride ?? $this->connectSsh($host, $port, $username, $password, $privateKey);
+        $ssh->setTimeout(20);
+
+        $lines = [sprintf('SSH login %s@%s:%d OK (%d ms).', $username, $host, $port, (microtime(true) - $started) * 1000)];
+
+        $uid = trim((string) $ssh->exec('id -u'));
+        $lines[] = $uid === '0' ? 'Logged in as root.' : ($uid !== '' ? "Logged in as a normal account (uid {$uid})." : 'Shell commands are not allowed for this login (SFTP only).');
+
+        if ($path !== null && $path !== '') {
+            $state = trim((string) $ssh->exec(sprintf(
+                'p=%s; if [ -d "$p" ]; then [ -w "$p" ] && echo writable || echo readonly; else echo missing; fi',
+                escapeshellarg($path)
+            )));
+            $freeGb = trim((string) $ssh->exec(sprintf(
+                "p=%s; while [ ! -e \"\$p\" ]; do p=\$(dirname \"\$p\"); done; df -P -BG \"\$p\" | awk 'NR==2 {print \$4}' | tr -d G",
+                escapeshellarg($path)
+            )));
+            $lines[] = match ($state) {
+                'writable' => "Folder {$path} exists and is writable.",
+                'readonly' => "Folder {$path} exists but is NOT writable by {$username}.",
+                'missing' => "Folder {$path} does not exist yet; setup will create it.",
+                default => "Could not check folder {$path}.",
+            };
+            if (ctype_digit($freeGb)) {
+                $lines[] = "Free disk space there: {$freeGb} GB.";
+            }
+        }
+
+        return $lines;
+    }
+
     protected function connectSsh(string $host, int $port, string $username, ?string $password, ?string $privateKey): SSH2
     {
         // SFTP extends SSH2: same exec() API, plus put() for secret-safe uploads.

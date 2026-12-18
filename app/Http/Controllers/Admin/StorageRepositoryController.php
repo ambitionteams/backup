@@ -108,4 +108,28 @@ class StorageRepositoryController extends Controller
 
         return back()->with('status', "Setup restarted for {$repository->ssh_host}.");
     }
+    /**
+     * Test the destination login right now (no queue) and show the result.
+     */
+    public function testConnection(StorageRepository $repository, ServerAutoProvisioner $provisioner): RedirectResponse
+    {
+        if (! $repository->ssh_host) {
+            return back()->withErrors(['test' => "{$repository->name} is not an SSH destination."]);
+        }
+
+        try {
+            $lines = $provisioner->testConnection(
+                (string) $repository->ssh_host,
+                (int) ($repository->ssh_port ?: 22),
+                (string) ($repository->ssh_username ?: 'root'),
+                $repository->encrypted_ssh_password,
+                $repository->encrypted_ssh_private_key,
+                rtrim((string) $repository->bucket, '/')
+            );
+        } catch (\Throwable $e) {
+            return back()->withErrors(['test' => "Connection test for {$repository->ssh_host} failed: {$e->getMessage()}"]);
+        }
+
+        return back()->with('status', "Connection test for {$repository->ssh_host} passed. ".implode(' ', $lines));
+    }
 }

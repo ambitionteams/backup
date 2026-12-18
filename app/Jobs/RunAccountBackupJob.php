@@ -21,6 +21,9 @@ class RunAccountBackupJob implements ShouldQueue
 
     public int $tries = 5;
 
+    // Large (>20 GB) accounts can take hours; must stay below the queue's retry_after.
+    public int $timeout = 21600;
+
     public function __construct(
         public readonly string $cpanelAccountId,
         public readonly string $trigger = 'scheduled'
