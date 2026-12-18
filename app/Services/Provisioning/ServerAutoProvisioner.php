@@ -25,6 +25,31 @@ class ServerAutoProvisioner
 {
     private const RUNNER_USER = 'backup-runner';
 
+    /** Restic release used when the OS has no restic package. */
+    public const RESTIC_VERSION = '0.17.3';
+
+    /**
+     * Downloads the official restic release, checks it against the release's
+     * SHA256SUMS and installs it as /usr/local/bin/restic. Touches nothing else.
+     */
+    public static function resticBinaryInstallScript(): string
+    {
+        $v = self::RESTIC_VERSION;
+
+        return <<<SH
+set -e
+case "\$(uname -m)" in x86_64|amd64) A=amd64;; aarch64|arm64) A=arm64;; *) echo "unsupported CPU \$(uname -m)"; exit 1;; esac
+F=restic_{$v}_linux_\$A.bz2
+T=\$(mktemp -d); trap 'rm -rf "\$T"' EXIT; cd "\$T"
+U=https://github.com/restic/restic/releases/download/v{$v}
+if command -v curl >/dev/null 2>&1; then curl -fsSL -o "\$F" "\$U/\$F"; curl -fsSL -o SHA256SUMS "\$U/SHA256SUMS"; else wget -q -O "\$F" "\$U/\$F"; wget -q -O SHA256SUMS "\$U/SHA256SUMS"; fi
+grep " \$F\\\$" SHA256SUMS | sha256sum -c - >/dev/null
+bunzip2 -c "\$F" > restic
+install -m 0755 restic /usr/local/bin/restic
+echo installed
+SH;
+    }
+
     private const VAULT_KEY_FILE = '.ssh/backupguard_vault';
 
     /** @var list<string> */
@@ -151,11 +176,20 @@ class ServerAutoProvisioner
             $this->note("Created user {$runnerUser} with a new RSA-4096 key and limited sudo rights");
 
             // 3. Restic (only installs a package, never restarts web/DB services)
+            $ssh->setTimeout(300);
             $ssh->exec('command -v restic >/dev/null 2>&1 || { (dnf install -y epel-release && dnf install -y restic) >/dev/null 2>&1 || (yum install -y epel-release && yum install -y restic) >/dev/null 2>&1 || (apt-get update -qq && apt-get install -y restic) >/dev/null 2>&1; }');
-            $resticVersion = trim((string) $ssh->exec('restic version 2>/dev/null'));
+            $resticVersion = trim((string) $ssh->exec('PATH=/usr/local/bin:$PATH restic version 2>/dev/null'));
             if ($resticVersion === '') {
-                throw new RuntimeException('Restic is not installed and could not be installed automatically (dnf/yum/apt).');
+                // No package available (e.g. CloudLinux without EPEL): use the official static binary.
+                $this->note('Restic package not available; installing the official restic '.self::RESTIC_VERSION.' binary from GitHub');
+                $out = (string) $ssh->exec("( ".self::resticBinaryInstallScript()."\n) 2>&1");
+                $resticVersion = trim((string) $ssh->exec('PATH=/usr/local/bin:$PATH restic version 2>/dev/null'));
+                if ($resticVersion === '') {
+                    $tail = implode(' | ', array_slice(array_filter(array_map('trim', explode("\n", $out))), -3));
+                    throw new RuntimeException('Restic could not be installed (dnf/yum/apt and GitHub download failed). '.$tail.' Install it manually: see the BackupGuard README, then press Retry Setup.');
+                }
             }
+            $ssh->setTimeout(600);
             $borgVersion = trim((string) $ssh->exec('borg --version 2>/dev/null')) ?: null;
             $this->note("Restic ready: {$resticVersion}");
 
