@@ -26,7 +26,7 @@ return new class extends Migration
             $table->json('database_manifest')->nullable();
             $table->json('tags')->nullable();
             $table->text('error_message')->nullable();
-            $table->timestamp('snapshot_time');
+            $table->timestamp('snapshot_time')->useCurrent();
             $table->timestamps();
 
             $table->index(['cpanel_account_id', 'snapshot_time']);
