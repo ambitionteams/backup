@@ -23,7 +23,7 @@ class ServerHealthCheckJob implements ShouldQueue
 
     public function middleware(): array
     {
-        return [(new WithoutOverlapping("health:{$this->whmServerId}"))->dontRelease()];
+        return [(new WithoutOverlapping("health:{$this->whmServerId}"))->dontRelease()->expireAfter(300)];
     }
 
     public function handle(WhmApiClient $whmApiClient, SshRunner $sshRunner): void

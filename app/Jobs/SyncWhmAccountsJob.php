@@ -27,7 +27,7 @@ class SyncWhmAccountsJob implements ShouldQueue
 
     public function middleware(): array
     {
-        return [(new WithoutOverlapping("sync:{$this->whmServerId}"))->dontRelease()];
+        return [(new WithoutOverlapping("sync:{$this->whmServerId}"))->dontRelease()->expireAfter(900)];
     }
 
     public function handle(

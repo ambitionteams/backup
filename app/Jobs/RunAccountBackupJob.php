@@ -34,7 +34,7 @@ class RunAccountBackupJob implements ShouldQueue
     public function middleware(): array
     {
         return [
-            (new WithoutOverlapping("account_backup:{$this->cpanelAccountId}"))->releaseAfter(120),
+            (new WithoutOverlapping("account_backup:{$this->cpanelAccountId}"))->releaseAfter(120)->expireAfter(22000),
         ];
     }
 
