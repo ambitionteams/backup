@@ -46,7 +46,7 @@
                                     {{ ucfirst($snap->status) }}
                                 </span>
                                 @if($snap->error_message)
-                                    <div class="mt-1 text-[11px] text-rose-700 max-w-xs break-words" title="{{ $snap->error_message }}">{{ \Illuminate\Support\Str::limit($snap->error_message, 120) }}</div>
+                                    <div class="mt-1 text-[11px] text-rose-700 max-w-xs break-words" title="{{ $snap->error_message }}">{{ \Illuminate\Support\Str::limit(\App\Jobs\RunAccountBackupJob::errorSummary(\App\Jobs\RunAccountBackupJob::errorText($snap->error_message)), 160) }}</div>
                                 @endif
                                 <span class="hidden">
                                 </span>

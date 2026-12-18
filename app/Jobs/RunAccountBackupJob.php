@@ -69,7 +69,26 @@ class RunAccountBackupJob implements ShouldBeUnique, ShouldQueue
 
     public static function errorText(string $message): string
     {
-        return mb_substr(trim($message), 0, 2000);
+        $lines = preg_split('/\R/', $message) ?: [];
+        // Drop SSH login banners / decorations (lines of only *, =, -, # ...) and blank lines.
+        $lines = array_values(array_filter(
+            array_map('rtrim', $lines),
+            fn (string $l): bool => trim($l) !== '' && ! preg_match('/^[\s*=#_\-~.]+$/', $l)
+        ));
+        // Remove inline runs of decoration characters left over on the first line.
+        $text = preg_replace('/[*=#]{5,}/', '', implode("\n", $lines)) ?? '';
+        $text = trim($text);
+
+        // The real error is at the end of restic's output: keep the tail.
+        return mb_strlen($text) > 2000 ? '…'.mb_substr($text, -2000) : $text;
+    }
+
+    /** Short one-line reason for lists: the last meaningful line. */
+    public static function errorSummary(?string $error): string
+    {
+        $lines = array_values(array_filter(array_map('trim', preg_split('/\R/', (string) $error) ?: [])));
+
+        return (string) end($lines);
     }
 
     public function middleware(): array
@@ -198,7 +217,7 @@ class RunAccountBackupJob implements ShouldBeUnique, ShouldQueue
             } catch (\Throwable $e) {
                 $snapshot->update([
                     'status' => 'failed',
-                    'error_message' => $e->getMessage(),
+                    'error_message' => self::errorText($e->getMessage()),
                 ]);
                 $account->update([
                     'last_backup_status' => 'failed',

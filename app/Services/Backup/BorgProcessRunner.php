@@ -56,7 +56,7 @@ class BorgProcessRunner
         $started = microtime(true);
         $fullCommand = "({$preDb}) && ({$borgCmd}); EXIT_CODE=\$?; {$cleanup}; exit \$EXIT_CODE";
 
-        $result = $this->sshRunner->run($server, $fullCommand, $env, 3600);
+        $result = $this->sshRunner->run($server, $fullCommand, $env, 21000);
         $duration = max(1, (int) round(microtime(true) - $started));
 
         if ($result['exit_code'] !== 0) {

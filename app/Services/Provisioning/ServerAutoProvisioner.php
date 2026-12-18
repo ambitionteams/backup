@@ -178,6 +178,7 @@ SH;
 
             $this->runOrFail($ssh, 'test -x /usr/bin/sudo || command -v sudo', 'sudo is not installed on this server (it is needed for the backup-runner user). Install the "sudo" package, then press Retry Setup.');
             $this->excludeFromCageFs($ssh, $runnerUser);
+            $this->exemptFromLve($ssh, $runnerUser);
 
             // 3. Restic (only installs a package, never restarts web/DB services)
             $ssh->setTimeout(300);
@@ -659,6 +660,37 @@ SH;
         if ($out !== 'no-cagefs') {
             $this->note("CloudLinux CageFS: {$user} excluded from CageFS (status: ".Str::limit($out, 60).')');
         }
+    }
+
+    /**
+     * CloudLinux pam_lve puts processes started through sudo inside the user's LVE
+     * (small CPU/RAM/IO limits), which can kill or stall large backups. pam_lve skips
+     * members of one group (normally "wheel"). The runner's password is locked, and we
+     * verify the group does not grant password-less sudo before keeping the change.
+     */
+    protected function exemptFromLve(SSH2 $ssh, string $user): void
+    {
+        $u = escapeshellarg($user);
+        $out = trim((string) $ssh->exec(<<<SH
+if ! grep -qs pam_lve /etc/pam.d/sudo; then echo no-lve; exit 0; fi
+g=\$(awk '/^[^#]*pam_lve/ {print \$NF}' /etc/pam.d/sudo | head -n1)
+case "\$g" in ''|*[!A-Za-z0-9_-]*|[0-9]*) g=wheel;; esac
+passwd -l {$u} >/dev/null 2>&1
+usermod -aG "\$g" {$u} || { echo "usermod-failed"; exit 0; }
+if sudo -l -U {$u} 2>/dev/null | grep -Eq 'NOPASSWD:[[:space:]]*ALL([[:space:]]|,|$)'; then
+  gpasswd -d {$u} "\$g" >/dev/null 2>&1; echo "unsafe:\$g"; exit 0
+fi
+echo "ok:\$g"
+SH));
+        if ($out === 'no-lve') {
+            return;
+        }
+        if (str_starts_with($out, 'ok:')) {
+            $this->note("CloudLinux LVE: {$user} added to group ".substr($out, 3).' so backups do not run inside LVE limits (password locked; group gives no password-less sudo)');
+
+            return;
+        }
+        $this->note("CloudLinux LVE: could not exempt {$user} ({$out}); backups will run inside LVE limits and may be slow or killed");
     }
 
     /**

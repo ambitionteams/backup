@@ -17,7 +17,7 @@
 @endif
 @if($account->last_backup_error)
     <details class="mt-1 text-[11px] {{ $st === 'failed' ? 'text-rose-700' : 'text-slate-500' }}">
-        <summary class="cursor-pointer">{{ \Illuminate\Support\Str::limit($account->last_backup_error, 70) }}</summary>
+        <summary class="cursor-pointer">{{ \Illuminate\Support\Str::limit(\App\Jobs\RunAccountBackupJob::errorSummary($account->last_backup_error), 90) }}</summary>
         <pre class="mt-1 p-2 bg-slate-50 border border-slate-200 rounded whitespace-pre-wrap break-words font-mono text-[11px]">{{ $account->last_backup_error }}@if($account->last_backup_attempt_at)
 
 Attempt: {{ $account->last_backup_attempt_at->format('Y-m-d H:i') }} UTC @endif</pre>

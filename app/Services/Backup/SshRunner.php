@@ -58,9 +58,10 @@ class SshRunner
 
         try {
             // The runner logs in as a non-root user, then hands the script to the
-            // root-owned wrapper installed during provisioning (reads /home/*, runs uapi).
+            // root-owned wrapper installed during provisioning (reads /home/*, dumps MySQL).
             $command = [
                 'ssh',
+                '-q', // no login banner / MOTD noise in stderr
                 '-i', $keyPath,
                 '-p', (string) $server->ssh_port,
                 '-o', 'BatchMode=yes',
@@ -156,14 +157,16 @@ class SshRunner
         return implode(' && ', [
             'mkdir -p '.escapeshellarg($staging),
             'chmod 0700 '.escapeshellarg("{$home}/.backup_staging").' '.escapeshellarg($staging),
+            // Manifests come from the dashboard (already fetched over the WHM HTTPS API during sync).
+            // The uapi command line is not used: hardened servers can block it in non-interactive sessions.
             sprintf(
-                'nice -n 19 ionice -c 3 /usr/local/cpanel/bin/uapi --user=%s Mysql list_databases --output=json > %s',
-                escapeshellarg($username),
+                'printf %%s %s > %s',
+                escapeshellarg((string) json_encode(['user' => $username, 'databases' => $account->databases_meta ?? []], JSON_UNESCAPED_SLASHES)),
                 escapeshellarg("{$staging}/database_manifest.json")
             ),
             sprintf(
-                'nice -n 19 ionice -c 3 /usr/local/cpanel/bin/uapi --user=%s DomainInfo domains_data --output=json > %s',
-                escapeshellarg($username),
+                'printf %%s %s > %s',
+                escapeshellarg((string) json_encode(['user' => $username, 'domain' => $account->domain, 'domains' => $account->addon_domains ?? []], JSON_UNESCAPED_SLASHES)),
                 escapeshellarg("{$staging}/domain_manifest.json")
             ),
             sprintf(
