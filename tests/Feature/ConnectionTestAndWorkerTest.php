@@ -125,4 +125,18 @@ class ConnectionTestAndWorkerTest extends TestCase
             ->assertSee('background worker is not running')
             ->assertSee('php artisan schedule:run', false);
     }
+
+    public function test_banner_stays_hidden_while_a_worker_is_busy_with_a_long_backup(): void
+    {
+        config(['queue.default' => 'database']);
+        $old = now()->subMinutes(30)->getTimestamp();
+        DB::table('jobs')->insert([
+            ['queue' => 'backups-default', 'payload' => '{}', 'attempts' => 1, 'reserved_at' => $old, 'available_at' => $old, 'created_at' => $old],
+            ['queue' => 'backups-default', 'payload' => '{}', 'attempts' => 0, 'reserved_at' => null, 'available_at' => $old, 'created_at' => $old],
+        ]);
+
+        $this->actingAs($this->admin())->get('/admin/repositories')
+            ->assertOk()
+            ->assertDontSee('background worker is not running');
+    }
 }

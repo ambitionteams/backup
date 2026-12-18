@@ -98,7 +98,11 @@
                 $stuckJobs = 0;
                 if (config('queue.default') === 'database') {
                     try {
-                        $stuckJobs = \Illuminate\Support\Facades\DB::table(config('queue.connections.database.table', 'jobs'))
+                        $jobsTable = \Illuminate\Support\Facades\DB::table(config('queue.connections.database.table', 'jobs'));
+                        // A reserved job means a worker is alive and busy (e.g. a multi-hour
+                        // backup); the rest are just waiting their turn, not stuck.
+                        $workerBusy = (clone $jobsTable)->whereNotNull('reserved_at')->exists();
+                        $stuckJobs = $workerBusy ? 0 : (clone $jobsTable)
                             ->whereNull('reserved_at')
                             ->where('available_at', '<', now()->subMinutes(3)->getTimestamp())
                             ->count();
