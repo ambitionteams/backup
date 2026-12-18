@@ -3,6 +3,7 @@
 use App\Http\Controllers\Admin\AuditLogController;
 use App\Http\Controllers\Admin\CpanelAccountController;
 use App\Http\Controllers\Admin\DashboardController;
+use App\Http\Controllers\Admin\IpWhitelistController;
 use App\Http\Controllers\Admin\SnapshotController;
 use App\Http\Controllers\Admin\StorageRepositoryController;
 use App\Http\Controllers\Admin\WhmServerController;
@@ -13,8 +14,8 @@ use Illuminate\Support\Facades\Route;
 
 Route::get('/', fn () => redirect()->route('admin.dashboard'));
 
-// Hardened Admin Authentication
-Route::middleware('guest')->group(function (): void {
+// Hardened Admin Authentication (login page opens only from whitelisted IPs too)
+Route::middleware(['guest', 'admin.ip'])->group(function (): void {
     Route::get('/login', [AdminLoginController::class, 'showLoginForm'])->name('login');
     Route::post('/login', [AdminLoginController::class, 'login'])->name('login.attempt');
 });
@@ -59,6 +60,10 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'admin.ip'])->group(
     Route::get('/snapshots', [SnapshotController::class, 'index'])->name('snapshots.index');
     Route::post('/snapshots/{snapshot}/verify', [SnapshotController::class, 'verify'])->name('snapshots.verify');
     Route::post('/snapshots/prune-all', [SnapshotController::class, 'pruneAll'])->name('snapshots.prune-all');
+
+    Route::get('/security/ips', [IpWhitelistController::class, 'index'])->name('security.ips.index');
+    Route::post('/security/ips', [IpWhitelistController::class, 'store'])->name('security.ips.store');
+    Route::delete('/security/ips/{entry}', [IpWhitelistController::class, 'destroy'])->name('security.ips.destroy');
 
     Route::get('/audit', [AuditLogController::class, 'index'])->name('audit.index');
     Route::get('/srs-pdf', [AuditLogController::class, 'downloadSrsPdf'])->name('srs.pdf');

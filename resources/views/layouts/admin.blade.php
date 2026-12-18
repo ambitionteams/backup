@@ -31,6 +31,7 @@
                         ['route' => 'admin.accounts.index', 'label' => 'cPanel Accounts', 'icon' => 'users', 'pattern' => 'admin.accounts.*'],
                         ['route' => 'admin.repositories.index', 'label' => 'Destinations', 'icon' => 'hard-drive', 'pattern' => 'admin.repositories.*'],
                         ['route' => 'admin.snapshots.index', 'label' => 'Snapshots & Restores', 'icon' => 'history', 'pattern' => 'admin.snapshots.*'],
+                        ['route' => 'admin.security.ips.index', 'label' => 'IP Whitelist', 'icon' => 'shield-check', 'pattern' => 'admin.security.*'],
                         ['route' => 'admin.audit.index', 'label' => 'Security & Audit', 'icon' => 'lock', 'pattern' => 'admin.audit.*'],
                     ];
                 @endphp
