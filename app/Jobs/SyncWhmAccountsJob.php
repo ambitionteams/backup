@@ -1,0 +1,119 @@
+<?php
+
+namespace App\Jobs;
+
+use App\Models\CpanelAccount;
+use App\Models\StorageRepository;
+use App\Models\WhmServer;
+use App\Services\Domain\AccountFilterService;
+use App\Services\Security\SecurityLogger;
+use App\Services\Whm\WhmApiClient;
+use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Queue\Middleware\WithoutOverlapping;
+use Illuminate\Support\Str;
+
+class SyncWhmAccountsJob implements ShouldQueue
+{
+    use Queueable;
+
+    public int $tries = 3;
+
+    public function __construct(
+        public readonly string $whmServerId
+    ) {
+        $this->onQueue('maintenance');
+    }
+
+    public function middleware(): array
+    {
+        return [(new WithoutOverlapping("sync:{$this->whmServerId}"))->dontRelease()];
+    }
+
+    public function handle(
+        WhmApiClient $whmApiClient,
+        AccountFilterService $filterService,
+        SecurityLogger $securityLogger
+    ): void {
+        $server = WhmServer::find($this->whmServerId);
+        if (! $server) {
+            return;
+        }
+
+        $defaultRepo = StorageRepository::query()
+            ->where('is_active', true)
+            ->orderByDesc('is_default')
+            ->first();
+
+        $remoteAccounts = $whmApiClient->listAccounts($server);
+        $activeUsernames = [];
+
+        foreach ($remoteAccounts as $dto) {
+            if ($dto['username'] === '') {
+                continue;
+            }
+            $activeUsernames[] = $dto['username'];
+
+            $account = CpanelAccount::withTrashed()->firstOrNew([
+                'whm_server_id' => $server->id,
+                'username' => $dto['username'],
+            ]);
+
+            if ($account->trashed()) {
+                $account->restore();
+            }
+
+            if (! $account->exists) {
+                $account->storage_repository_id = $defaultRepo?->id;
+                // Generate dedicated per-account repository encryption key (SEC-0.1)
+                $account->encrypted_repo_password = Str::random(40);
+            }
+
+            $account->fill([
+                'domain' => $dto['domain'],
+                'email' => $dto['email'],
+                'partition' => $dto['partition'],
+                'uid' => $dto['uid'],
+                'gid' => $dto['gid'],
+                'disk_used_mb' => $dto['disk_used_mb'],
+                'disk_limit_mb' => $dto['disk_limit_mb'],
+                'is_suspended' => $dto['is_suspended'],
+            ]);
+            $account->save();
+
+            // Enrich add-on domains and DB metadata softly (non-fatal if UAPI returns empty)
+            try {
+                $account->update([
+                    'addon_domains' => $whmApiClient->listAddonDomains($server, $account->username),
+                    'databases_meta' => $whmApiClient->listDatabases($server, $account->username),
+                ]);
+            } catch (\Throwable) {
+                // Keep sync resilient even if a single account's UAPI fails
+            }
+
+            $filterService->enforceAndPersist($account, $server, 'sync');
+        }
+
+        // Soft-delete orphaned / terminated cPanel accounts (FR-1.2)
+        $orphaned = CpanelAccount::query()
+            ->where('whm_server_id', $server->id)
+            ->whereNotIn('username', $activeUsernames)
+            ->get();
+
+        foreach ($orphaned as $orphan) {
+            $orphan->delete();
+            $securityLogger->log(
+                action: 'account.orphaned_soft_deleted',
+                actorType: 'system',
+                actorId: 'SyncWhmAccountsJob',
+                severity: 'info',
+                metadata: [
+                    'whm_server_id' => $server->id,
+                    'username' => $orphan->username,
+                ]
+            );
+        }
+
+        $server->update(['last_synced_at' => now()]);
+    }
+}

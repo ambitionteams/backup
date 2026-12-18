@@ -1,0 +1,11 @@
+# Fail2ban jail configuration (SEC-2.2)
+# Place in /etc/fail2ban/jail.d/laravel-backup-guard.local
+[laravel-backup-guard]
+enabled  = true
+filter   = laravel-backup-guard
+port     = http,https
+logpath  = /var/www/backupserver/storage/logs/security.log
+maxretry = 5
+findtime = 600
+bantime  = 86400
+banaction = nftables-multiport

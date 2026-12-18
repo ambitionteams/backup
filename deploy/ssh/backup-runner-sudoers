@@ -1,0 +1,6 @@
+# Non-root service account hardening for WHM/cPanel nodes (SEC-3.1)
+# Install on WHM servers: visudo -f /etc/sudoers.d/backup-runner
+Defaults:backup-runner !requiretty
+Defaults:backup-runner env_keep += "RESTIC_REPOSITORY RESTIC_PASSWORD AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_DEFAULT_REGION BORG_REPO BORG_PASSPHRASE"
+
+backup-runner ALL=(root) NOPASSWD: /usr/bin/nice, /usr/bin/ionice, /usr/local/bin/restic, /usr/bin/borg, /usr/local/cpanel/bin/uapi, /usr/bin/mysqldump, /usr/bin/rsync

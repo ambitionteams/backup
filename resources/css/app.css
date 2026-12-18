@@ -1,0 +1,25 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+    body {
+        @apply bg-slate-950 text-slate-100 antialiased selection:bg-cyan-500/30 selection:text-cyan-200;
+    }
+}
+
+.noc-card {
+    @apply bg-slate-900/90 border border-slate-800/90 rounded-xl shadow-lg shadow-black/20;
+}
+
+.noc-input {
+    @apply w-full rounded-lg bg-slate-950/90 border border-slate-700/80 text-slate-100 placeholder-slate-500 text-sm focus:border-cyan-500 focus:ring-cyan-500/30;
+}
+
+.noc-btn-primary {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-semibold text-sm px-4 py-2 transition shadow-sm shadow-cyan-500/20 disabled:opacity-50;
+}
+
+.noc-btn-secondary {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-medium text-sm px-3.5 py-2 transition;
+}
