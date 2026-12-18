@@ -157,12 +157,12 @@ class SshRunner
             'mkdir -p '.escapeshellarg($staging),
             'chmod 0700 '.escapeshellarg("{$home}/.backup_staging").' '.escapeshellarg($staging),
             sprintf(
-                'nice -n 19 ionice -c 3 uapi --user=%s Mysql list_databases --output=json > %s',
+                'nice -n 19 ionice -c 3 /usr/local/cpanel/bin/uapi --user=%s Mysql list_databases --output=json > %s',
                 escapeshellarg($username),
                 escapeshellarg("{$staging}/database_manifest.json")
             ),
             sprintf(
-                'nice -n 19 ionice -c 3 uapi --user=%s DomainInfo domains_data --output=json > %s',
+                'nice -n 19 ionice -c 3 /usr/local/cpanel/bin/uapi --user=%s DomainInfo domains_data --output=json > %s',
                 escapeshellarg($username),
                 escapeshellarg("{$staging}/domain_manifest.json")
             ),

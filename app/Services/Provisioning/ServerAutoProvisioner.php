@@ -198,9 +198,9 @@ SH;
 
             // 4. Dedicated WHM API token (recreated on every provisioning run)
             $tokenName = 'backupguard_'.substr(preg_replace('/[^a-z0-9]/', '', strtolower((string) $server->id)), -8);
-            $ssh->exec(sprintf('whmapi1 api_token_revoke token_name=%s >/dev/null 2>&1', escapeshellarg($tokenName)));
-            $apiOut = (string) $ssh->exec(sprintf('whmapi1 --output=json api_token_create token_name=%s', escapeshellarg($tokenName)));
-            $whmToken = json_decode($apiOut, true)['data']['token'] ?? null;
+            $ssh->exec(sprintf('/usr/local/cpanel/bin/whmapi1 api_token_revoke token_name=%s >/dev/null 2>&1', escapeshellarg($tokenName)));
+            $apiOut = (string) $ssh->exec(sprintf('/usr/local/cpanel/bin/whmapi1 --output=json api_token_create token_name=%s 2>&1', escapeshellarg($tokenName)));
+            $whmToken = json_decode((string) strstr($apiOut, '{'), true)['data']['token'] ?? null;
             if (empty($whmToken)) {
                 throw new RuntimeException('whmapi1 api_token_create did not return a token: '.Str::limit($apiOut, 300));
             }
