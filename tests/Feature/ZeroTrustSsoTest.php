@@ -2,6 +2,8 @@
 
 namespace Tests\Feature;
 
+use App\Jobs\ExecuteRestoreJob;
+use App\Jobs\RunAccountBackupJob;
 use App\Models\BackupSnapshot;
 use App\Models\CpanelAccount;
 use App\Models\StorageRepository;
@@ -9,6 +11,7 @@ use App\Models\WhmServer;
 use App\Services\Auth\SsoAuthenticationException;
 use App\Services\Auth\ZeroTrustSsoService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Queue;
 use Tests\TestCase;
 
 class ZeroTrustSsoTest extends TestCase
@@ -130,6 +133,7 @@ class ZeroTrustSsoTest extends TestCase
             'username' => $acctA->username,
             'client_ip' => '127.0.0.1',
             'timestamp' => time(),
+            'account_created_at' => time() - 86400,
         ], JSON_THROW_ON_ERROR);
 
         // Invalid signature rejected
@@ -147,7 +151,7 @@ class ZeroTrustSsoTest extends TestCase
 
     public function test_portal_full_backup_and_full_homedir_restore_queue_safely_and_block_foreign_db(): void
     {
-        [, $acctA, , ] = $this->seedTwoAccounts();
+        [, $acctA] = $this->seedTwoAccounts();
         $snapA = BackupSnapshot::create([
             'cpanel_account_id' => $acctA->id,
             'storage_repository_id' => $acctA->storage_repository_id,
@@ -159,7 +163,7 @@ class ZeroTrustSsoTest extends TestCase
             'snapshot_time' => now(),
         ]);
 
-        \Illuminate\Support\Facades\Queue::fake();
+        Queue::fake();
 
         $sso = app(ZeroTrustSsoService::class);
         $minted = $sso->mintLaunchToken($acctA, '127.0.0.1');
@@ -173,7 +177,7 @@ class ZeroTrustSsoTest extends TestCase
 
         // Trigger on-demand Full Backup
         $this->post('/portal/backup-now')->assertRedirect(route('portal.index'));
-        \Illuminate\Support\Facades\Queue::assertPushed(\App\Jobs\RunAccountBackupJob::class);
+        Queue::assertPushed(RunAccountBackupJob::class);
 
         // Trigger Full Account Restore (full_homedir)
         $this->post("/portal/snapshots/{$snapA->id}/restore", [
@@ -182,7 +186,7 @@ class ZeroTrustSsoTest extends TestCase
             'target_paths' => ['/home/usera'],
         ])->assertRedirect(route('portal.index', ['snapshot' => $snapA->id]));
 
-        \Illuminate\Support\Facades\Queue::assertPushed(\App\Jobs\ExecuteRestoreJob::class);
+        Queue::assertPushed(ExecuteRestoreJob::class);
 
         // Foreign database name (userb_db) must be rejected
         $this->post("/portal/snapshots/{$snapA->id}/restore", [

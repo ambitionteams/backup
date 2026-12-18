@@ -39,4 +39,4 @@ Default seeded Super Admin (for local verification — change immediately in pro
 - SRS Specification PDF: `docs/SRS-Laravel-BackupServer.pdf`
 - Fail2ban filter & jail: `deploy/fail2ban/`
 - Non-root `backup-runner` sudoers: `deploy/ssh/backup-runner-sudoers`
-- cPanel SSO plugin launcher: `deploy/ssh/cpanel-sso-plugin.php`
+- cPanel "Backup & Restore" plugin (auto-installed): `deploy/cpanel-plugin/`

@@ -21,7 +21,7 @@ class DispatchServerBackupsJob implements ShouldQueue
     public function handle(AccountFilterService $filterService): void
     {
         $server = WhmServer::find($this->whmServerId);
-        if (! $server || $server->status !== 'active') {
+        if (! $server || $server->status !== 'active' || ! $server->backups_enabled) {
             return;
         }
 

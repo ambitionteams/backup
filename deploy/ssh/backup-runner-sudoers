@@ -1,6 +1,9 @@
-# Non-root service account hardening for WHM/cPanel nodes (SEC-3.1)
-# Install on WHM servers: visudo -f /etc/sudoers.d/backup-runner
+# Non-root service account for WHM/cPanel nodes (SEC-3.1).
+# Installed automatically by ServerAutoProvisioner at /etc/sudoers.d/backup-runner.
+#
+# backup-runner logs in with its own SSH key and may run exactly one command as
+# root: the BackupGuard wrapper, which reads RESTIC_*/AWS_*/BORG_* secrets from
+# stdin (never from the command line) and runs restic/uapi/mysqldump with
+# nice -n 19 / ionice -c 3. See deploy/remote/backupguard-run.
 Defaults:backup-runner !requiretty
-Defaults:backup-runner env_keep += "RESTIC_REPOSITORY RESTIC_PASSWORD AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_DEFAULT_REGION BORG_REPO BORG_PASSPHRASE"
-
-backup-runner ALL=(root) NOPASSWD: /usr/bin/nice, /usr/bin/ionice, /usr/local/bin/restic, /usr/bin/borg, /usr/local/cpanel/bin/uapi, /usr/bin/mysqldump, /usr/bin/rsync
+backup-runner ALL=(root) NOPASSWD: /usr/local/sbin/backupguard-run

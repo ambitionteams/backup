@@ -1,0 +1,13 @@
+#!/bin/bash
+# BackupGuard restic shim (installed at /usr/local/lib/backupguard/bin/restic).
+# Restic runs as root, so by default its SFTP connection would use root's SSH
+# settings. This shim makes it use backup-runner's vault key and ssh_config
+# (written by ServerAutoProvisioner::linkServerToVault) instead.
+REAL_RESTIC="__RESTIC_BIN__"
+SSH_CONFIG="/home/backup-runner/.ssh/config"
+
+if [[ "${RESTIC_REPOSITORY:-}" =~ ^sftp:([^:/]+): ]]; then
+    exec "${REAL_RESTIC}" -o "sftp.command=ssh -F ${SSH_CONFIG} ${BASH_REMATCH[1]} -s sftp" "$@"
+fi
+
+exec "${REAL_RESTIC}" "$@"

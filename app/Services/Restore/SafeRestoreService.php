@@ -319,14 +319,14 @@ class SafeRestoreService
 
         $stripSetuidCmd = sprintf('chmod -R ug-s %s', escapeshellarg($stagingDir));
 
+        $dbDir = "{$stagingDir}{$homeDir}/.backup_staging/db";
+
         if ($request->restore_type === 'single_database' && $request->target_database) {
-            $dbName = preg_replace('/[^a-zA-Z0-9_]/', '', $request->target_database);
-            if (! str_starts_with($dbName, $username.'_')) {
-                $this->logTraversalAttempt($account, $dbName, "Database [{$dbName}] does not belong to cPanel prefix [{$username}_]");
+            $dbName = (string) $request->target_database;
+            if (! $this->ownsDatabase($account, $dbName)) {
+                $this->logTraversalAttempt($account, $dbName, "Database [{$dbName}] is not in the cPanel database list of [{$username}]");
                 throw new PathTraversalException("SEC-0.2: Database [{$dbName}] is not owned by [{$username}].");
             }
-
-            $dumpFile = "{$stagingDir}{$homeDir}/.backup_staging/db/{$dbName}.sql.gz";
 
             return implode(' && ', [
                 'umask 077',
@@ -334,7 +334,8 @@ class SafeRestoreService
                 'chmod 0700 '.escapeshellarg($stagingDir),
                 $extractCmd,
                 $symlinkScanCmd,
-                sprintf('nice -n 19 ionice -c 3 sh -c %s', escapeshellarg('gzip -dc '.escapeshellarg($dumpFile).' | mysql '.escapeshellarg($dbName))),
+                $this->scopedImportFunction($stagingDir),
+                sprintf('bg_import %s %s', escapeshellarg($dbName), escapeshellarg("{$dbDir}/{$dbName}.sql.gz")),
                 'rm -rf '.escapeshellarg($stagingDir),
             ]);
         }
@@ -356,20 +357,65 @@ class SafeRestoreService
             sprintf('nice -n 19 ionice -c 3 rsync -a --safe-links %s %s/', escapeshellarg($stagedSource), escapeshellarg(rtrim($destination, '/'))),
         ];
 
-        // Full Account Restore (full_homedir) also restores all captured account databases in-place
+        // Full Account Restore also re-imports the account's databases. The list comes from
+        // cPanel (synced), never from file names in the home folder, which the client controls.
         if ($request->restore_type === 'full_homedir' && $request->restore_mode === 'in_place') {
-            $dbDir = "{$stagingDir}{$homeDir}/.backup_staging/db";
-            $commands[] = sprintf(
-                'if [ -d %s ]; then for f in %s/%s_*.sql.gz; do [ -f "$f" ] || continue; db=$(basename "$f" .sql.gz); nice -n 19 ionice -c 3 sh -c "gzip -dc \"$1\" | mysql \"$2\"" _ "$f" "$db"; done; fi',
-                escapeshellarg($dbDir),
-                escapeshellarg($dbDir),
-                $username
-            );
+            $owned = $this->ownedDatabases($account);
+            if ($owned !== []) {
+                $commands[] = $this->scopedImportFunction($stagingDir);
+                foreach ($owned as $db) {
+                    $file = escapeshellarg("{$dbDir}/{$db}.sql.gz");
+                    $commands[] = sprintf('{ [ ! -f %s ] || bg_import %s %s; }', $file, escapeshellarg($db), $file);
+                }
+            }
         }
 
         $commands[] = 'rm -rf '.escapeshellarg($stagingDir);
 
         return implode(' && ', $commands);
+    }
+
+    /**
+     * Databases this cPanel account owns according to cPanel itself (synced from
+     * UAPI Mysql::list_databases run as that user).
+     *
+     * @return list<string>
+     */
+    public function ownedDatabases(CpanelAccount $account): array
+    {
+        $prefix = $account->username.'_';
+        $names = [];
+        foreach ((array) ($account->databases_meta ?? []) as $db) {
+            $name = is_array($db) ? (string) ($db['database'] ?? '') : (string) $db;
+            if (preg_match('/^[A-Za-z0-9_]{1,64}$/', $name) && str_starts_with($name, $prefix)) {
+                $names[$name] = true;
+            }
+        }
+
+        return array_keys($names);
+    }
+
+    public function ownsDatabase(CpanelAccount $account, string $database): bool
+    {
+        return in_array($database, $this->ownedDatabases($account), true);
+    }
+
+    /**
+     * Shell function `bg_import DB FILE` that imports a dump as a throw-away MySQL user
+     * allowed into that one database only. The dump comes from the client's own home
+     * folder, so it must never run as MySQL root: `USE other_db` or a GRANT inside it
+     * would then reach other clients. The password is generated on the server and
+     * never appears in a process list.
+     */
+    private function scopedImportFunction(string $stagingDir): string
+    {
+        $cnf = escapeshellarg(rtrim($stagingDir, '/').'/.bg-import.cnf');
+
+        $function = <<<'SH'
+bg_import() { bg_db="$1"; bg_file="$2"; bg_u="bgr_$(head -c 6 /dev/urandom | od -An -tx1 | tr -d ' \n')"; bg_p="$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')"; bg_grant=$(printf '%s' "$bg_db" | sed 's/_/\\_/g'); printf "CREATE USER '%s'@'localhost' IDENTIFIED BY '%s';\nGRANT ALL PRIVILEGES ON \`%s\`.* TO '%s'@'localhost';\n" "$bg_u" "$bg_p" "$bg_grant" "$bg_u" | mysql || return 1; printf '[client]\nuser=%s\npassword=%s\nhost=localhost\n' "$bg_u" "$bg_p" > __CNF__; ( set -o pipefail; gzip -dc "$bg_file" | nice -n 19 ionice -c 3 mysql --defaults-file=__CNF__ "$bg_db" ); bg_rc=$?; rm -f __CNF__; printf "DROP USER '%s'@'localhost';\n" "$bg_u" | mysql; return $bg_rc; }
+SH;
+
+        return str_replace('__CNF__', $cnf, $function);
     }
 
     private function quarantineAndAbort(string $stagingDir, CpanelAccount $account, string $symlinkPath, string $reason): never

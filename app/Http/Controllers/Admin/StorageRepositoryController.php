@@ -3,11 +3,13 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Jobs\ProvisionBackupVaultJob;
 use App\Models\StorageRepository;
+use App\Services\Provisioning\ServerAutoProvisioner;
 use App\Services\Security\SecurityLogger;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Validation\Rule;
+use Illuminate\Support\Str;
 use Illuminate\View\View;
 
 class StorageRepositoryController extends Controller
@@ -23,61 +25,87 @@ class StorageRepositoryController extends Controller
         return view('admin.repositories.index', compact('repositories'));
     }
 
+    /**
+     * Admin gives only backup server IP + root username + root password.
+     * Folder, disk, runner user, SSH key and encryption passphrase are created
+     * automatically by ProvisionBackupVaultJob.
+     */
     public function store(Request $request): RedirectResponse
     {
         $validated = $request->validate([
-            'name' => ['required', 'string', 'max:120'],
-            'driver' => ['required', Rule::in(['s3', 'b2', 'wasabi', 'minio', 'local_ssh'])],
-            'bucket' => ['required', 'string', 'max:255'],
-            'endpoint' => ['nullable', 'string', 'max:255'],
-            'region' => ['required', 'string', 'max:64'],
-            'base_path' => ['required', 'string', 'max:255', 'regex:/^[a-zA-Z0-9_\/-]+$/'],
-            'ssh_host' => ['nullable', 'string', 'max:255'],
+            'name' => ['nullable', 'string', 'max:120'],
+            'ssh_host' => ['required', 'string', 'max:255', 'regex:/^[a-zA-Z0-9.\-]+$/'],
+            'root_username' => ['required', 'string', 'max:64'],
+            'root_password' => ['required', 'string', 'max:255'],
+            'path' => ['required', 'string', 'max:255'],
             'ssh_port' => ['nullable', 'integer', 'min:1', 'max:65535'],
-            'ssh_username' => ['nullable', 'string', 'max:64', 'not_in:root'],
-            'access_key' => ['nullable', 'string', 'max:255'],
-            'secret_key' => ['nullable', 'string', 'max:255'],
-            'restic_password' => ['required', 'string', 'min:12'],
-            'keep_within_days' => ['required', 'integer', 'min:7', 'max:365'],
-            'is_default' => ['nullable', 'boolean'],
         ]);
 
-        if ($request->boolean('is_default')) {
-            StorageRepository::query()->update(['is_default' => false]);
+        try {
+            $path = ServerAutoProvisioner::assertSafeVaultPath($validated['path']);
+        } catch (\RuntimeException $e) {
+            return back()->withInput()->withErrors(['path' => $e->getMessage()]);
         }
 
+        $host = strtolower(trim($validated['ssh_host']));
+        if (StorageRepository::where('ssh_host', $host)->where('bucket', $path)->exists()) {
+            return back()->withInput()->withErrors(['path' => "{$host}:{$path} is already a destination."]);
+        }
+
+        $makeDefault = ! StorageRepository::where('is_default', true)->exists();
+
         $repo = StorageRepository::create([
-            'name' => $validated['name'],
-            'driver' => $validated['driver'],
-            'bucket' => $validated['bucket'],
-            'endpoint' => $validated['endpoint'] ?? null,
-            'region' => $validated['region'],
-            'base_path' => trim($validated['base_path'], '/'),
-            'ssh_host' => $validated['ssh_host'] ?? null,
+            'name' => ($validated['name'] ?? null) ?: "{$host}:{$path}",
+            'driver' => 'local_ssh',
+            'bucket' => $path,
+            'region' => 'local',
+            'base_path' => 'backupguard',
+            'ssh_host' => $host,
             'ssh_port' => $validated['ssh_port'] ?? 22,
-            'ssh_username' => $validated['ssh_username'] ?? 'backup-runner',
-            'encrypted_access_key' => $validated['access_key'] ?? null,
-            'encrypted_secret_key' => $validated['secret_key'] ?? null,
-            'encrypted_restic_password' => $validated['restic_password'],
+            'ssh_username' => $validated['root_username'],
+            'encrypted_ssh_password' => $validated['root_password'],
+            // Restic encryption passphrase: random, stored AES-256 encrypted, never shown in forms
+            'encrypted_restic_password' => Str::random(48),
             'retention_policy' => [
-                'keep_within_days' => (int) $validated['keep_within_days'],
-                'keep_daily' => (int) $validated['keep_within_days'],
+                'keep_within_days' => 7,
+                'keep_daily' => 7,
                 'keep_weekly' => 4,
                 'keep_monthly' => 3,
             ],
-            'is_default' => $request->boolean('is_default'),
+            'is_default' => $makeDefault,
             'is_active' => true,
+            'provisioning_status' => 'pending',
         ]);
+
+        ProvisionBackupVaultJob::dispatch($repo->id);
 
         $this->securityLogger->log(
             action: 'repository.created',
             actorType: 'admin',
             actorId: (string) auth()->id(),
             severity: 'info',
-            metadata: ['repository_id' => $repo->id, 'driver' => $repo->driver, 'base_path' => $repo->base_path]
+            metadata: ['repository_id' => $repo->id, 'driver' => $repo->driver, 'ssh_host' => $host]
         );
 
         return redirect()->route('admin.repositories.index')
-            ->with('status', "Repository [{$repo->name}] saved. Isolated base path [{$repo->base_path}] prevents touching existing server backups.");
+            ->with('status', "Destination {$host}:{$path} added. Setup is running in the background; refresh in a minute.");
+    }
+
+    public function reprovision(Request $request, StorageRepository $repository): RedirectResponse
+    {
+        $validated = $request->validate([
+            'root_password' => ['required', 'string', 'max:255'],
+            'root_username' => ['nullable', 'string', 'max:64'],
+        ]);
+
+        $repository->update([
+            'ssh_username' => $validated['root_username'] ?: 'root',
+            'encrypted_ssh_password' => $validated['root_password'],
+            'provisioning_status' => 'pending',
+        ]);
+
+        ProvisionBackupVaultJob::dispatch($repository->id);
+
+        return back()->with('status', "Setup restarted for {$repository->ssh_host}.");
     }
 }

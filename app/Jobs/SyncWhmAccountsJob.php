@@ -54,17 +54,42 @@ class SyncWhmAccountsJob implements ShouldQueue
             }
             $activeUsernames[] = $dto['username'];
 
+            $remoteUuid = $dto['uuid'] ?? null;
+            $remoteCreatedAt = $dto['created_at'] ?? null;
+
             $account = CpanelAccount::withTrashed()->firstOrNew([
                 'whm_server_id' => $server->id,
                 'username' => $dto['username'],
             ]);
 
+            // Same username, different cPanel account (old one terminated, name reused):
+            // the new client must start empty and never see the old client's backups.
+            if ($account->exists && ! $account->identityMatches($remoteUuid, $remoteCreatedAt)) {
+                $this->archiveReplacedAccount($account, $securityLogger);
+                $account = new CpanelAccount([
+                    'whm_server_id' => $server->id,
+                    'username' => $dto['username'],
+                ]);
+            }
+
+            if ($remoteUuid) {
+                $account->cpanel_uuid = $remoteUuid;
+            }
+            if ($remoteCreatedAt) {
+                $account->cpanel_created_at = $remoteCreatedAt;
+            }
+
             if ($account->trashed()) {
                 $account->restore();
             }
 
+            // The destination chosen for this server applies to every account, including new ones.
+            if ($server->storage_repository_id) {
+                $account->storage_repository_id = $server->storage_repository_id;
+            }
+
             if (! $account->exists) {
-                $account->storage_repository_id = $defaultRepo?->id;
+                $account->storage_repository_id ??= $defaultRepo?->id;
                 // Generate dedicated per-account repository encryption key (SEC-0.1)
                 $account->encrypted_repo_password = Str::random(40);
             }
@@ -115,5 +140,34 @@ class SyncWhmAccountsJob implements ShouldQueue
         }
 
         $server->update(['last_synced_at' => now()]);
+    }
+
+    /**
+     * Move the old record out of the way: it keeps its snapshots and its repository
+     * folder for the admin, but no longer answers to the username.
+     */
+    private function archiveReplacedAccount(CpanelAccount $old, SecurityLogger $securityLogger): void
+    {
+        $originalUsername = $old->username;
+
+        $old->repo_dir = $old->repositoryDirectory();
+        $old->username = $originalUsername.'.replaced.'.strtolower(Str::random(6));
+        $old->saveQuietly();
+        if (! $old->trashed()) {
+            $old->delete();
+        }
+
+        $securityLogger->log(
+            action: 'account.username_reused_old_record_archived',
+            actorType: 'system',
+            actorId: 'SyncWhmAccountsJob',
+            severity: 'warning',
+            metadata: [
+                'whm_server_id' => $old->whm_server_id,
+                'username' => $originalUsername,
+                'archived_account_id' => $old->id,
+                'archived_as' => $old->username,
+            ]
+        );
     }
 }

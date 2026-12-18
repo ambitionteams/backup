@@ -76,8 +76,8 @@ class ResticAndRetentionTest extends TestCase
 
         $env = app(ResticProcessRunner::class)->buildEnv($account, $repo);
 
-        $this->assertSame('sftp:backup-runner@10.20.30.50:/backup-vault/laravel-dashboard-isolated/servers/whm01/accounts/tenant1', $env['RESTIC_REPOSITORY']);
-        $this->assertSame('ssh://backup-runner@10.20.30.50:22/backup-vault/laravel-dashboard-isolated/servers/whm01/accounts/tenant1', $repo->accountRepositoryUri($account, 'borg'));
+        $this->assertSame('sftp:backup-runner@10.20.30.50:/backup-vault/laravel-dashboard-isolated/servers/whm01/accounts/tenant1-'.strtolower($account->id), $env['RESTIC_REPOSITORY']);
+        $this->assertSame('ssh://backup-runner@10.20.30.50:22/backup-vault/laravel-dashboard-isolated/servers/whm01/accounts/tenant1-'.strtolower($account->id), $repo->accountRepositoryUri($account, 'borg'));
         $this->assertSame('tenant1-unique-aes256-key', $env['RESTIC_PASSWORD']);
     }
 

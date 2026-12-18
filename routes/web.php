@@ -44,9 +44,12 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'admin.ip'])->group(
     Route::post('/servers/{server}/health-check', [WhmServerController::class, 'healthCheck'])->name('servers.health');
     Route::post('/servers/{server}/sync', [WhmServerController::class, 'syncAccounts'])->name('servers.sync');
     Route::post('/servers/{server}/dispatch-backups', [WhmServerController::class, 'dispatchBackups'])->name('servers.dispatch');
+    Route::post('/servers/{server}/reprovision', [WhmServerController::class, 'reprovision'])->name('servers.reprovision');
+    Route::post('/servers/{server}/backup-job', [WhmServerController::class, 'configureBackups'])->name('servers.backup-job');
 
     Route::get('/repositories', [StorageRepositoryController::class, 'index'])->name('repositories.index');
     Route::post('/repositories', [StorageRepositoryController::class, 'store'])->name('repositories.store');
+    Route::post('/repositories/{repository}/reprovision', [StorageRepositoryController::class, 'reprovision'])->name('repositories.reprovision');
 
     Route::get('/accounts', [CpanelAccountController::class, 'index'])->name('accounts.index');
     Route::post('/accounts/{account}/override-oversize', [CpanelAccountController::class, 'overrideOversize'])->name('accounts.override');

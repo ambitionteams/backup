@@ -18,83 +18,50 @@
             </button>
         </div>
 
-        <!-- Add WHM Server Form -->
-        <div x-show="showAdd" x-cloak class="noc-card p-6 border-blue-200 bg-blue-50/20">
-            <h3 class="text-sm font-bold text-slate-900 mb-4">Register New WHM Server (Encrypted Credentials + Isolated Prefix)</h3>
-            <form method="POST" action="{{ route('admin.servers.store') }}" class="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <!-- Add WHM Server Form: only URL + root login -->
+        <div x-show="showAdd || {{ $errors->any() ? 'true' : 'false' }}" x-cloak class="noc-card p-6 border-blue-200 bg-blue-50/20">
+            <h3 class="text-sm font-bold text-slate-900 mb-1">Add WHM Server</h3>
+            <p class="text-xs text-slate-500 mb-4">Enter the WHM address and root login. Everything else is set up automatically over SSH in the background.</p>
+            <form method="POST" action="{{ route('admin.servers.store') }}" x-data="{ adv: false }" class="grid grid-cols-1 md:grid-cols-3 gap-4">
                 @csrf
                 <div>
-                    <label class="block text-xs font-semibold text-slate-700 mb-1">Display Name</label>
-                    <input type="text" name="name" required class="noc-input" placeholder="WHM Production Node 03">
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">WHM URL or IP</label>
+                    <input type="text" name="whm_url" value="{{ old('whm_url') }}" required class="noc-input" placeholder="https://whm03.example.com:2087">
                 </div>
                 <div>
-                    <label class="block text-xs font-semibold text-slate-700 mb-1">Hostname (FQDN)</label>
-                    <input type="text" name="hostname" required class="noc-input" placeholder="whm03.example.com">
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Root Username</label>
+                    <input type="text" name="root_username" value="{{ old('root_username', 'root') }}" required class="noc-input">
                 </div>
                 <div>
-                    <label class="block text-xs font-semibold text-slate-700 mb-1">Allowed Source IP / CIDR</label>
-                    <input type="text" name="allowed_ip_cidr" required class="noc-input" placeholder="203.0.113.10/32">
-                </div>
-
-                <div>
-                    <label class="block text-xs font-semibold text-slate-700 mb-1">WHM API Port</label>
-                    <input type="number" name="whm_port" value="2087" required class="noc-input">
-                </div>
-                <div>
-                    <label class="block text-xs font-semibold text-slate-700 mb-1">SSH Port</label>
-                    <input type="number" name="ssh_port" value="22" required class="noc-input">
-                </div>
-                <div>
-                    <label class="block text-xs font-semibold text-slate-700 mb-1">WHM Username</label>
-                    <input type="text" name="whm_username" value="root" required class="noc-input">
-                </div>
-
-                <div>
-                    <label class="block text-xs font-semibold text-slate-700 mb-1">Non-Root SSH Runner User (SEC-3.1)</label>
-                    <input type="text" name="ssh_runner_user" value="backup-runner" required class="noc-input">
-                </div>
-                <div>
-                    <label class="block text-xs font-semibold text-slate-700 mb-1">Backup Engine</label>
-                    <select name="backup_engine" class="noc-input">
-                        <option value="restic">Restic (SHA-256 + AES-256)</option>
-                        <option value="borg">BorgBackup (BLAKE2b + zstd)</option>
-                    </select>
-                </div>
-                <div>
-                    <label class="block text-xs font-semibold text-slate-700 mb-1">Isolated Repo Prefix (Protects Existing Backups)</label>
-                    <input type="text" name="isolated_repo_prefix" required class="noc-input" placeholder="servers/whm03">
-                </div>
-
-                <div>
-                    <label class="block text-xs font-semibold text-slate-700 mb-1">Max 1m Load Threshold</label>
-                    <input type="number" step="0.1" name="max_load_threshold" value="4.0" required class="noc-input">
-                </div>
-                <div>
-                    <label class="block text-xs font-semibold text-slate-700 mb-1">Max Concurrent Backups</label>
-                    <input type="number" name="max_concurrent_backups" value="2" required class="noc-input">
-                </div>
-                <div>
-                    <label class="block text-xs font-semibold text-slate-700 mb-1">Account Size Threshold (MB, 20480 = 20GB)</label>
-                    <input type="number" name="account_size_limit_mb" value="20480" required class="noc-input">
-                    <label class="inline-flex items-center gap-2 mt-2 text-xs text-slate-600">
-                        <input type="checkbox" name="enforce_size_limit" value="1" checked class="rounded bg-white border-slate-300 text-blue-600">
-                        <span>Auto-exclude accounts exceeding limit (FR-2)</span>
-                    </label>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Root Password</label>
+                    <input type="password" name="root_password" required autocomplete="new-password" class="noc-input">
                 </div>
 
                 <div class="md:col-span-3">
-                    <label class="block text-xs font-semibold text-slate-700 mb-1">WHM API v1 Token (AES-256 Encrypted at Rest)</label>
-                    <input type="password" name="whm_token" required class="noc-input" placeholder="Paste WHM API Token">
+                    <button type="button" @click="adv = !adv" class="text-xs text-blue-600 font-semibold">
+                        <span x-text="adv ? '− Hide' : '+ SSH port is not 22?'"></span>
+                    </button>
+                    <div x-show="adv" x-cloak class="mt-2 max-w-xs">
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">SSH Port</label>
+                        <input type="number" name="ssh_port" value="{{ old('ssh_port', 22) }}" class="noc-input">
+                    </div>
                 </div>
 
-                <div class="md:col-span-3">
-                    <label class="block text-xs font-semibold text-slate-700 mb-1">Dedicated SSH Private Key (backup-runner)</label>
-                    <textarea name="ssh_private_key" rows="4" required class="noc-input font-mono text-xs" placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"></textarea>
+                <div class="md:col-span-3 rounded-lg bg-white border border-slate-200 p-4 text-xs text-slate-600">
+                    <div class="font-semibold text-slate-800 mb-2">What happens automatically after you click Add</div>
+                    <ol class="list-decimal ml-4 space-y-1">
+                        <li>Logs in over SSH with the root password and reads the hostname, IP and number of CPU cores.</li>
+                        <li>Creates a separate <code>backup-runner</code> user with its own SSH key, so backups never run as root.</li>
+                        <li>Installs Restic if it is missing. Web and database services are not restarted.</li>
+                        <li>Creates a WHM API token on the server, used to list cPanel accounts. You do not need to make one.</li>
+                        <li>Connects the server to your backup server, then deletes the stored root password.</li>
+                        <li>Finds all cPanel accounts.</li>
+                    </ol>
                 </div>
 
                 <div class="md:col-span-3 flex justify-end gap-3">
                     <button type="button" @click="showAdd = false" class="noc-btn-secondary">Cancel</button>
-                    <button type="submit" class="noc-btn-primary">Save &amp; Encrypt Credentials</button>
+                    <button type="submit" class="noc-btn-primary">Add &amp; Auto-Setup</button>
                 </div>
             </form>
         </div>
@@ -114,11 +81,40 @@
                                 </span>
                             </div>
                             <div class="text-xs font-mono text-slate-500">
-                                {{ $server->hostname }}:{{ $server->whm_port }} · SSH {{ $server->ssh_runner_user }}:{{ $server->ssh_port }} · Isolated Prefix: <span class="text-slate-800 font-semibold">{{ $server->isolated_repo_prefix }}</span>
+                                {{ $server->hostname }}:{{ $server->whm_port }} · SSH {{ $server->ssh_runner_user }}:{{ $server->ssh_port }} · <span title="This server's own folder on the backup server. Backups from different servers never mix, and existing folders on the backup server are never touched.">Backup folder ⓘ</span>: <span class="text-slate-800 font-semibold">{{ $server->isolated_repo_prefix }}</span>
                             </div>
                             <div class="text-[11px] text-slate-500">
                                 Restic: {{ $server->restic_version ?? 'pending probe' }} · Borg: {{ $server->borg_version ?? 'pending probe' }} · Accounts: {{ $server->cpanel_accounts_count }}
                             </div>
+                            @php
+                                $ps = $server->provisioning_status ?? 'ready';
+                                $psClass = [
+                                    'ready' => 'bg-emerald-50 text-emerald-700 border-emerald-200',
+                                    'failed' => 'bg-rose-50 text-rose-700 border-rose-200',
+                                ][$ps] ?? 'bg-amber-50 text-amber-700 border-amber-200';
+                                $psLabel = [
+                                    'ready' => 'Setup complete',
+                                    'failed' => 'Setup failed',
+                                    'provisioning' => 'Setting up…',
+                                    'pending' => 'Waiting in queue…',
+                                ][$ps] ?? $ps;
+                            @endphp
+                            <div class="flex items-center gap-2 pt-1">
+                                <span class="px-2 py-0.5 rounded-md text-[11px] font-semibold border {{ $psClass }}">{{ $psLabel }}</span>
+                                @if($server->provisioning_log)
+                                    <details class="text-[11px] text-slate-500">
+                                        <summary class="cursor-pointer text-blue-600">Setup log</summary>
+                                        <pre class="mt-1 p-2 bg-slate-50 border border-slate-200 rounded whitespace-pre-wrap font-mono">{{ $server->provisioning_log }}</pre>
+                                    </details>
+                                @endif
+                            </div>
+                            @if($ps === 'failed')
+                                <form method="POST" action="{{ route('admin.servers.reprovision', $server) }}" class="flex flex-wrap items-center gap-2 pt-1">
+                                    @csrf
+                                    <input type="password" name="root_password" placeholder="Root password (if it was wrong)" autocomplete="new-password" class="noc-input text-xs py-1.5 w-64">
+                                    <button type="submit" class="noc-btn-primary text-xs">Retry Setup</button>
+                                </form>
+                            @endif
                         </div>
 
                         <div class="flex flex-wrap items-center gap-2">
@@ -137,7 +133,71 @@
                         </div>
                     </div>
 
-                    <form method="POST" action="{{ route('admin.servers.update', $server) }}" class="pt-4 border-t border-slate-100 grid grid-cols-2 md:grid-cols-6 gap-3 items-end">
+                    {{-- Backup Job: choose destination + size rule, then Start (JetBackup-style) --}}
+                    @php
+                        $mode = $server->size_filter_mode ?? 'max';
+                        $limitGb = max(1, (int) round(($server->account_size_limit_mb ?: 20480) / 1024));
+                        $dest = $server->storageRepository;
+                    @endphp
+                    <div class="pt-4 border-t border-slate-100">
+                        <div class="flex flex-wrap items-center gap-2 mb-3">
+                            <span class="text-sm font-bold text-slate-900">Backup Job</span>
+                            @if($server->backups_enabled && $dest)
+                                <span class="px-2 py-0.5 rounded-md text-[11px] font-semibold border bg-emerald-50 text-emerald-700 border-emerald-200">Running · daily 02:00 → {{ $dest->name }}</span>
+                            @else
+                                <span class="px-2 py-0.5 rounded-md text-[11px] font-semibold border bg-slate-50 text-slate-600 border-slate-200">Not started</span>
+                            @endif
+                        </div>
+
+                        @if($destinations->isEmpty())
+                            <p class="text-xs text-slate-500">
+                                First add a destination on the <a href="{{ route('admin.repositories.index') }}" class="text-blue-600 font-semibold">Destinations</a> page.
+                            </p>
+                        @else
+                            <form method="POST" action="{{ route('admin.servers.backup-job', $server) }}" class="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+                                @csrf
+                                <div class="md:col-span-4">
+                                    <label class="block text-[11px] font-medium text-slate-500 mb-1">Destination</label>
+                                    <select name="storage_repository_id" class="noc-input text-xs py-1.5">
+                                        @foreach($destinations as $d)
+                                            <option value="{{ $d->id }}" @selected(($dest?->id ?? $destinations->first()->id) === $d->id) @disabled($d->provisioning_status !== 'ready')>
+                                                {{ $d->name }}{{ $d->provisioning_status !== 'ready' ? ' (not ready)' : '' }}
+                                            </option>
+                                        @endforeach
+                                    </select>
+                                </div>
+                                <div class="md:col-span-4">
+                                    <label class="block text-[11px] font-medium text-slate-500 mb-1">Which cPanel accounts</label>
+                                    <select name="size_filter_mode" class="noc-input text-xs py-1.5">
+                                        <option value="min" @selected($mode === 'min')>Only accounts larger than the size</option>
+                                        <option value="max" @selected($mode === 'max')>Only accounts up to the size</option>
+                                        <option value="all" @selected($mode === 'all')>All accounts</option>
+                                    </select>
+                                </div>
+                                <div class="md:col-span-2">
+                                    <label class="block text-[11px] font-medium text-slate-500 mb-1">Size (GB)</label>
+                                    <input type="number" name="account_size_limit_gb" value="{{ $limitGb }}" min="1" class="noc-input text-xs py-1.5">
+                                </div>
+                                <div class="md:col-span-2 flex gap-2">
+                                    <button type="submit" name="action" value="start" class="noc-btn-primary text-xs py-1.5 px-3 flex-1" @disabled($server->provisioning_status !== 'ready')>
+                                        {{ $server->backups_enabled ? 'Save' : 'Start Backups' }}
+                                    </button>
+                                    @if($server->backups_enabled)
+                                        <button type="submit" name="action" value="stop" class="noc-btn-secondary text-xs py-1.5 px-3">Stop</button>
+                                    @endif
+                                </div>
+                            </form>
+                            <p class="mt-2 text-[11px] text-slate-500">
+                                Every matching account, including accounts created later, is backed up daily at 02:00 (incremental, encrypted).
+                                Each backup is kept {{ $dest?->keepWithinDays() ?? 7 }} days and then deleted automatically.
+                                Clients restore from cPanel → Files → <strong>Backup &amp; Restore</strong>{{ $server->cpanel_plugin_installed ? '' : ' (icon not installed yet: re-run setup)' }}.
+                            </p>
+                        @endif
+                    </div>
+
+                    <details class="pt-3 border-t border-slate-100">
+                    <summary class="cursor-pointer text-xs font-semibold text-slate-500">Advanced settings</summary>
+                    <form method="POST" action="{{ route('admin.servers.update', $server) }}" class="pt-3 grid grid-cols-2 md:grid-cols-6 gap-3 items-end">
                         @csrf
                         @method('PUT')
                         <input type="hidden" name="name" value="{{ $server->name }}">
@@ -151,32 +211,36 @@
                             </select>
                         </div>
                         <div>
-                            <label class="block text-[11px] font-medium text-slate-500 mb-1">Engine</label>
+                            <label class="block text-[11px] font-medium text-slate-500 mb-1" title="The program that makes the backups. Restic is the default and is installed automatically. Change this only if Borg is installed on both servers.">Engine ⓘ</label>
                             <select name="backup_engine" class="noc-input text-xs py-1.5">
                                 <option value="restic" @selected($server->backup_engine === 'restic')>Restic</option>
                                 <option value="borg" @selected($server->backup_engine === 'borg')>BorgBackup</option>
                             </select>
                         </div>
                         <div>
-                            <label class="block text-[11px] font-medium text-slate-500 mb-1">Max Load</label>
+                            <label class="block text-[11px] font-medium text-slate-500 mb-1" title="If the server's 1-minute load average is above this number, the backup waits so live websites do not slow down. Set automatically to 80% of the CPU cores.">Max Load ⓘ</label>
                             <input type="number" step="0.1" name="max_load_threshold" value="{{ $server->max_load_threshold }}" class="noc-input text-xs py-1.5">
                         </div>
                         <div>
-                            <label class="block text-[11px] font-medium text-slate-500 mb-1">Concurrency</label>
+                            <label class="block text-[11px] font-medium text-slate-500 mb-1" title="How many cPanel accounts are backed up at the same time on this server.">Concurrency ⓘ</label>
                             <input type="number" name="max_concurrent_backups" value="{{ $server->max_concurrent_backups }}" class="noc-input text-xs py-1.5">
                         </div>
-                        <div>
-                            <label class="block text-[11px] font-medium text-slate-500 mb-1">Size Limit (MB)</label>
-                            <input type="number" name="account_size_limit_mb" value="{{ $server->account_size_limit_mb }}" class="noc-input text-xs py-1.5">
-                        </div>
-                        <div class="flex items-center justify-between gap-2">
-                            <label class="inline-flex items-center gap-1.5 text-xs text-slate-700">
-                                <input type="checkbox" name="enforce_size_limit" value="1" @checked($server->enforce_size_limit) class="rounded bg-white border-slate-300 text-blue-600">
-                                <span>Enforce Cap</span>
-                            </label>
+                        {{-- Size rule is edited in the Backup Job panel above --}}
+                        <input type="hidden" name="account_size_limit_mb" value="{{ $server->account_size_limit_mb }}">
+                        <input type="hidden" name="enforce_size_limit" value="{{ $server->enforce_size_limit ? 1 : 0 }}">
+                        <div class="flex items-end justify-end">
                             <button type="submit" class="noc-btn-secondary text-xs py-1.5 px-3">Save</button>
                         </div>
                     </form>
+                    @if($server->provisioning_status === 'ready')
+                        <form method="POST" action="{{ route('admin.servers.reprovision', $server) }}" class="pt-3 flex flex-wrap items-center gap-2">
+                            @csrf
+                            <span class="text-[11px] text-slate-500">Re-run setup (reinstalls cPanel icon, keys and tools):</span>
+                            <input type="password" name="root_password" required placeholder="Root password" autocomplete="new-password" class="noc-input text-xs py-1.5 w-48">
+                            <button type="submit" class="noc-btn-secondary text-xs py-1.5 px-3">Re-run Setup</button>
+                        </form>
+                    @endif
+                    </details>
                 </div>
             @endforeach
         </div>

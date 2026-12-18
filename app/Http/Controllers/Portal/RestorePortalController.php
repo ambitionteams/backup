@@ -130,8 +130,8 @@ class RestorePortalController extends Controller
         ]);
 
         if ($validated['restore_type'] === 'single_database' && ! empty($validated['target_database'])) {
-            $dbName = $validated['target_database'];
-            if (! str_starts_with($dbName, $account->username.'_')) {
+            // Must be one of this account's databases as listed by cPanel, not just share its prefix.
+            if (! $this->safeRestoreService->ownsDatabase($account, $validated['target_database'])) {
                 return back()->withErrors(['restore' => 'SEC-0.2: You can only restore databases owned by your cPanel account.']);
             }
         }

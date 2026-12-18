@@ -1,0 +1,12 @@
+[
+    {
+        "id": "backupguard_restore",
+        "name": "Backup & Restore",
+        "type": "link",
+        "group_id": "files",
+        "order": 1,
+        "icon": "backupguard.svg",
+        "uri": "backupguard/index.live.pl",
+        "target": "_blank"
+    }
+]

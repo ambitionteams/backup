@@ -10,6 +10,28 @@ use Symfony\Component\Process\Process;
 
 class SshRunner
 {
+    /** Root-owned wrapper installed by ServerAutoProvisioner; the only sudo rule backup-runner has. */
+    public const REMOTE_WRAPPER = '/usr/local/sbin/backupguard-run';
+
+    /**
+     * Stdin protocol understood by backupguard-run:
+     *   "KEY base64(value)" lines, one blank line, then the bash script.
+     *
+     * @param  array<string, string>  $env
+     */
+    public function buildStdin(array $env, string $script): string
+    {
+        $lines = [];
+        foreach ($env as $key => $value) {
+            if (! preg_match('/^[A-Z][A-Z0-9_]*$/', (string) $key)) {
+                throw new InvalidArgumentException("Invalid environment variable name: [{$key}]");
+            }
+            $lines[] = $key.' '.base64_encode((string) $value);
+        }
+
+        return implode("\n", $lines)."\n\n".$script."\n";
+    }
+
     public function assertValidUsername(string $username): string
     {
         if (! preg_match('/^[a-z][a-z0-9_-]{0,31}$/', $username)) {
@@ -35,6 +57,8 @@ class SshRunner
         $keyPath = $this->writeEphemeralKey($server->encrypted_ssh_private_key);
 
         try {
+            // The runner logs in as a non-root user, then hands the script to the
+            // root-owned wrapper installed during provisioning (reads /home/*, runs uapi).
             $command = [
                 'ssh',
                 '-i', $keyPath,
@@ -43,10 +67,12 @@ class SshRunner
                 '-o', 'StrictHostKeyChecking=accept-new',
                 '-o', 'ConnectTimeout=10',
                 "{$runnerUser}@{$server->hostname}",
-                $remoteCommand,
+                'sudo -n '.self::REMOTE_WRAPPER,
             ];
 
-            $process = new Process($command, null, $env, null, $timeoutSeconds);
+            // SEC-1.2: secrets travel inside the encrypted SSH stdin stream, never in
+            // command-line arguments (which are visible in /proc/<pid>/cmdline).
+            $process = new Process($command, null, null, $this->buildStdin($env, $remoteCommand), $timeoutSeconds);
             $process->run();
 
             return [

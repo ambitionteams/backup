@@ -23,7 +23,7 @@
 <body>
     <h1>Software Requirements Specification (SRS)<br>Laravel Multi-Server cPanel &amp; Restic/Borg Backup Dashboard</h1>
     <div class="meta">
-        <strong>Document Version:</strong> 1.1 &nbsp;|&nbsp;
+        <strong>Document Version:</strong> 1.2 &nbsp;|&nbsp;
         <strong>Generated:</strong> {{ now()->format('Y-m-d H:i') }} UTC<br>
         <strong>Target Stack:</strong> PHP 8.2/8.3+, Laravel 11.x, Redis (Horizon), MySQL 8.0 / PostgreSQL 16, Restic 0.16+ / BorgBackup 1.2+, WHM/cPanel UAPI &amp; WHM API v1
     </div>
@@ -88,23 +88,26 @@
     <h2>3. Functional Requirements Summary</h2>
     <ul>
         <li><strong>FR-1 Multi-Server WHM Management:</strong> TLS-verified WHM API v1 (<code>listaccts</code>, <code>version</code>, UAPI <code>DomainInfo</code> &amp; <code>Mysql</code>), 5-minute <code>ServerHealthCheckJob</code>, 6-hour <code>SyncWhmAccountsJob</code>.</li>
-        <li><strong>FR-2 &gt;20GB Account Filtering Engine:</strong> Accounts strictly exceeding <code>20480 MB</code> (20 GB) are flagged <code>is_excluded_by_size = true</code> with <code>EXCEEDS_20GB_QUOTA_THRESHOLD</code>; enforced at sync, dispatch, and pre-backup worker guard; super-admin override requires logged justification.</li>
+        <li><strong>FR-2 20GB Account Size Rule (per WHM server):</strong> <code>size_filter_mode</code> selects which accounts are backed up against <code>account_size_limit_mb</code> (default 20480 MB = 20 GB): <code>min</code> = only accounts strictly larger than the size (<strong>default for newly added servers</strong>, reason <code>BELOW_MINIMUM_SIZE_THRESHOLD</code> for skipped ones), <code>max</code> = only accounts up to the size (v1.1 behaviour, reason <code>EXCEEDS_20GB_QUOTA_THRESHOLD</code>), <code>all</code> = every account. Enforced at sync, dispatch, and pre-backup worker guard; super-admin override requires logged justification.</li>
         <li><strong>FR-3 Queue Topology &amp; Load Throttling:</strong> <code>backups-high</code> (&lt;30s SLA), <code>backups-default</code>, <code>maintenance</code>; max 2 concurrent backups per WHM server; 180s backoff when 1-minute load exceeds threshold (default 4.0).</li>
         <li><strong>FR-4 Incremental Backup &amp; 7-Day Retention:</strong> Pre-backup atomic DB staging (<code>0700</code>), Restic <code>--json</code> / Borg <code>--json --compression zstd,3</code>, integrity verification, daily <code>backup:prune-7day-retention</code> aborting if &lt;1 verified snapshot exists.</li>
         <li><strong>FR-5 JetBackup-Style Self-Service Restore Portal:</strong> Four modules: Add-on Domains, Per-Domain Files, File Manager Browser (<code>restic ls --json</code>), and Separate Databases, with automatic pre-restore rollback snapshots.</li>
+        <li><strong>FR-6 Credentials-Only Onboarding:</strong> Admin enters only WHM URL + root username/password, and for a destination only server IP + root login + folder path. <code>ProvisionWhmServerJob</code> / <code>ProvisionBackupVaultJob</code> then, over SSH: create <code>backup-runner</code> with an RSA-4096 key and a single sudo rule (<code>/usr/local/sbin/backupguard-run</code>), install Restic, create a WHM API token via <code>whmapi1 api_token_create</code>, detect IPs and CPU cores (load threshold = 80% of cores), link the WHM server to each destination (vault key + ssh_config), install the cPanel plugin, then wipe the stored root password.</li>
+        <li><strong>FR-7 Destinations &amp; Backup Job:</strong> A destination is <code>host:path</code>; backups go to <code>{path}/backupguard/{isolated_repo_prefix}/accounts/{user}</code> and nothing else in that path is touched. Per WHM server the admin picks a destination + size rule and clicks <em>Start Backups</em>: first run is queued immediately, then <code>backup:dispatch-scheduled</code> runs daily at 02:00 as a chain <code>SyncWhmAccountsJob → DispatchServerBackupsJob</code>, so accounts created since the last run are included automatically. <code>backup:prune-7day-retention</code> (04:30) runs <code>restic forget --keep-within 7d --prune</code>, deleting backups older than 7 days.</li>
+        <li><strong>FR-8 cPanel "Backup &amp; Restore" Icon:</strong> Installed in the Jupiter theme (Files group) via <code>install_plugin</code>. The page <code>backupguard/index.live.pl</code> calls the root-only AdminBin module <code>BackupGuard/Sso</code>, which takes the caller username from cPanel, signs the request with the per-server secret in <code>/etc/backupguard/sso.json</code> (0600 root), and redirects the client to the 60-second SSO launch URL of the FR-5 portal.</li>
     </ul>
 
     <h2>4. Strict Security Hardening Protocols</h2>
     <ul>
-        <li><strong>SEC-0 Isolation:</strong> Dedicated per-account Restic/Borg repository paths and encryption keys; Eloquent/Policy scopes (<code>SnapshotPolicy</code>, <code>RestoreRequestPolicy</code>) blocking cross-account access with immediate session revocation.</li>
-        <li><strong>SEC-1 Cryptographic Isolation:</strong> Laravel AES-256 attribute encryption + client-side AES-256 repository encryption; secrets passed strictly via ephemeral <code>Process $env</code> array (never CLI flags).</li>
+        <li><strong>SEC-0 Isolation:</strong> Dedicated per-account Restic/Borg repository paths and encryption keys; Eloquent/Policy scopes (<code>SnapshotPolicy</code>, <code>RestoreRequestPolicy</code>) blocking cross-account access with immediate session revocation. Each account record is pinned to the real cPanel account (UUID and creation date from <code>/var/cpanel/users</code> and <code>listaccts</code>): when a terminated account's username is reused, the portal refuses the new owner and the next sync archives the old record, and new accounts get a repository folder that includes their record id. Database restores import only databases cPanel lists for the account, through a temporary MySQL user granted on that one database, never as MySQL root.</li>
+        <li><strong>SEC-1 Cryptographic Isolation:</strong> Laravel AES-256 attribute encryption + client-side AES-256 repository encryption; secrets passed only through the encrypted SSH stdin stream to <code>backupguard-run</code>, which exports them as <code>RESTIC_*</code>/<code>AWS_*</code>/<code>BORG_*</code> environment variables (never CLI flags or <code>/proc/&lt;pid&gt;/cmdline</code>).</li>
         <li><strong>SEC-2 Network &amp; Fail2ban:</strong> <code>EnforceAdminIpWhitelist</code>, <code>EnforceWhmServerIp</code>, structured JSON alerts to <code>storage/logs/security.log</code> monitored by Fail2ban jail <code>laravel-backup-guard</code> (5 failures / 10m = 24h ban).</li>
         <li><strong>SEC-3 Symlink-Protected Restores:</strong> Unprivileged <code>backup-runner</code>, canonical path validation inside <code>/home/{username}/</code>, recursive symlink escape scan &amp; quarantine, <code>chmod ug-s</code>, strict <code>chown</code>.</li>
         <li><strong>SEC-4 Zero-Trust SSO:</strong> HMAC-SHA256 launch signing, 60-second IP-bound JWTs, atomic Redis <code>SETNX</code> replay protection, 30-minute <code>HttpOnly; SameSite=Strict</code> pinned session.</li>
     </ul>
 
     <div class="footer">
-        BackupGuard SRS v1.1 — Implementation-Ready Specification &amp; Audit Reference
+        BackupGuard SRS v1.2 — Implementation-Ready Specification &amp; Audit Reference
     </div>
 </body>
 </html>

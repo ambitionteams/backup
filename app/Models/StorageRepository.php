@@ -22,12 +22,15 @@ class StorageRepository extends Model
         'ssh_port',
         'ssh_username',
         'encrypted_ssh_private_key',
+        'encrypted_ssh_password',
         'encrypted_access_key',
         'encrypted_secret_key',
         'encrypted_restic_password',
         'retention_policy',
         'is_default',
         'is_active',
+        'provisioning_status',
+        'provisioning_log',
     ];
 
     /**
@@ -37,6 +40,7 @@ class StorageRepository extends Model
      */
     protected $hidden = [
         'encrypted_ssh_private_key',
+        'encrypted_ssh_password',
         'encrypted_access_key',
         'encrypted_secret_key',
         'encrypted_restic_password',
@@ -47,6 +51,7 @@ class StorageRepository extends Model
         return [
             'ssh_port' => 'integer',
             'encrypted_ssh_private_key' => 'encrypted',
+            'encrypted_ssh_password' => 'encrypted',
             'encrypted_access_key' => 'encrypted',
             'encrypted_secret_key' => 'encrypted',
             'encrypted_restic_password' => 'encrypted',
@@ -75,7 +80,7 @@ class StorageRepository extends Model
         $server = $account->whmServer;
         $base = trim($this->base_path ?: 'cpanel-backup-dashboard', '/');
         $prefix = trim($server?->isolated_repo_prefix ?: "servers/{$account->whm_server_id}", '/');
-        $subPath = "{$base}/{$prefix}/accounts/{$account->username}";
+        $subPath = "{$base}/{$prefix}/accounts/{$account->repositoryDirectory()}";
 
         if ($this->driver === 'local_ssh' || $engine === 'borg') {
             $user = $this->ssh_username ?: 'backup-runner';

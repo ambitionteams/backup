@@ -53,7 +53,7 @@
                                     @if($account->trashed())
                                         <span class="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600 font-mono text-[11px]">Orphaned</span>
                                     @elseif($account->is_excluded_by_size && ! $account->allow_oversize_override)
-                                        <span class="px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 font-mono font-semibold text-[11px]">EXCEEDS_20GB</span>
+                                        <span class="px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 font-mono font-semibold text-[11px]">{{ $account->exclusion_reason === \App\Services\Domain\AccountFilterService::BELOW_MIN_REASON ? 'SKIPPED: UNDER SIZE' : 'EXCEEDS_20GB' }}</span>
                                     @elseif($account->allow_oversize_override)
                                         <span class="px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 font-mono font-semibold text-[11px]">OVERRIDE_ACTIVE</span>
                                     @else

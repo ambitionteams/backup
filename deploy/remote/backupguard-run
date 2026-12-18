@@ -1,0 +1,36 @@
+#!/bin/bash
+# BackupGuard root wrapper (installed by ServerAutoProvisioner, owner root, mode 0700).
+# The only command backup-runner may run with sudo:
+#     sudo -n /usr/local/sbin/backupguard-run
+#
+# stdin protocol:
+#     KEY base64(value)      <- zero or more lines; only RESTIC_*, AWS_*, BORG_* accepted
+#     <blank line>
+#     bash script to run     <- everything after the blank line
+#
+# Secrets arrive through the encrypted SSH stdin stream, so they never show up in
+# `ps` output or /proc/<pid>/cmdline.
+set -u
+umask 077
+
+while IFS=' ' read -r key value; do
+    [ -z "${key}" ] && break
+    case "${key}" in
+        RESTIC_*|AWS_*|BORG_*)
+            export "${key}=$(printf '%s' "${value}" | base64 -d)"
+            ;;
+        *)
+            echo "backupguard-run: refusing environment variable ${key}" >&2
+            exit 64
+            ;;
+    esac
+done
+
+script="$(cat)"
+
+export HOME=/root
+export PATH="/usr/local/lib/backupguard/bin:/usr/local/cpanel/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+# Borg reaches the vault with the same ssh_config that restic uses.
+export BORG_RSH="${BORG_RSH:-ssh -F /home/backup-runner/.ssh/config}"
+
+exec /bin/bash -c "${script}"

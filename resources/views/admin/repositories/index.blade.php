@@ -1,117 +1,124 @@
 @extends('layouts.admin')
 
-@section('title', 'Storage Vaults')
-@section('header', 'AES-256 Storage Repositories & 7-Day Retention')
+@section('title', 'Destinations')
+@section('header', 'Backup Destinations')
 
 @section('content')
-    <div x-data="{ showAdd: false }" class="space-y-6">
+    <div x-data="{ showAdd: {{ $errors->any() ? 'true' : 'false' }} }" class="space-y-6">
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <p class="text-xs text-slate-500">
-                Supports S3, Backblaze B2, Wasabi, MinIO, or an Isolated SSH/Local Backup Server path. Credentials are AES-256 encrypted and injected only via ephemeral process <code class="text-blue-600 font-semibold">$env</code>.
+                Where backups are stored, like a JetBackup destination: a backup server, its root login and a folder path. The user, SSH key and encryption password are created automatically.
             </p>
             <button @click="showAdd = !showAdd" class="noc-btn-primary shrink-0">
                 <i data-lucide="plus" class="w-4 h-4"></i>
-                Add Storage Vault
+                Add Destination
             </button>
         </div>
 
         <div x-show="showAdd" x-cloak class="noc-card p-6 border-blue-200 bg-blue-50/20">
-            <form method="POST" action="{{ route('admin.repositories.store') }}" class="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <form method="POST" action="{{ route('admin.repositories.store') }}" x-data="{ adv: false }" class="grid grid-cols-1 md:grid-cols-3 gap-4">
                 @csrf
-                <div>
-                    <label class="block text-xs font-semibold text-slate-700 mb-1">Vault Name</label>
-                    <input type="text" name="name" required class="noc-input" placeholder="Backup Server Vault">
+                <div class="md:col-span-3">
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Destination Name <span class="font-normal text-slate-400">(optional)</span></label>
+                    <input type="text" name="name" value="{{ old('name') }}" class="noc-input" placeholder="Backup Server 1">
                 </div>
                 <div>
-                    <label class="block text-xs font-semibold text-slate-700 mb-1">Driver</label>
-                    <select name="driver" class="noc-input">
-                        <option value="s3">AWS S3</option>
-                        <option value="wasabi">Wasabi S3</option>
-                        <option value="b2">Backblaze B2</option>
-                        <option value="minio">MinIO S3</option>
-                        <option value="local_ssh">Dedicated Backup Server (SSH Path)</option>
-                    </select>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Backup Server IP or Hostname</label>
+                    <input type="text" name="ssh_host" value="{{ old('ssh_host') }}" required class="noc-input" placeholder="10.20.30.50">
                 </div>
                 <div>
-                    <label class="block text-xs font-semibold text-slate-700 mb-1">Bucket / Root Path</label>
-                    <input type="text" name="bucket" required class="noc-input" placeholder="my-bucket or /backup-vault">
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Root Username</label>
+                    <input type="text" name="root_username" value="{{ old('root_username', 'root') }}" required class="noc-input">
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Root Password</label>
+                    <input type="password" name="root_password" required autocomplete="new-password" class="noc-input">
+                </div>
+                <div class="md:col-span-3">
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Backup Path on that server</label>
+                    <input type="text" name="path" value="{{ old('path', '/backup/backupguard') }}" required class="noc-input font-mono" placeholder="/backup/backupguard">
+                    <p class="mt-1 text-[11px] text-slate-500">Folder is created if missing. Backups go into a <code>backupguard</code> sub-folder inside it; anything already in this path is left untouched.</p>
                 </div>
 
-                <div>
-                    <label class="block text-xs font-semibold text-slate-700 mb-1">S3 Endpoint (optional for local_ssh)</label>
-                    <input type="text" name="endpoint" class="noc-input" placeholder="s3.wasabisys.com">
-                </div>
-                <div>
-                    <label class="block text-xs font-semibold text-slate-700 mb-1">Region</label>
-                    <input type="text" name="region" value="us-east-1" required class="noc-input">
-                </div>
-                <div>
-                    <label class="block text-xs font-semibold text-slate-700 mb-1">Isolated Base Folder (Never touches existing backups)</label>
-                    <input type="text" name="base_path" value="cpanel-backup-dashboard" required class="noc-input">
+                <div class="md:col-span-3">
+                    <button type="button" @click="adv = !adv" class="text-xs text-blue-600 font-semibold">
+                        <span x-text="adv ? '− Hide' : '+ SSH port is not 22?'"></span>
+                    </button>
+                    <div x-show="adv" x-cloak class="mt-2 max-w-xs">
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">SSH Port</label>
+                        <input type="number" name="ssh_port" value="{{ old('ssh_port', 22) }}" class="noc-input">
+                    </div>
                 </div>
 
-                <div>
-                    <label class="block text-xs font-semibold text-slate-700 mb-1">SSH Host (if local_ssh)</label>
-                    <input type="text" name="ssh_host" class="noc-input" placeholder="10.20.30.50">
-                </div>
-                <div>
-                    <label class="block text-xs font-semibold text-slate-700 mb-1">SSH Port</label>
-                    <input type="number" name="ssh_port" value="22" class="noc-input">
-                </div>
-                <div>
-                    <label class="block text-xs font-semibold text-slate-700 mb-1">SSH Runner User</label>
-                    <input type="text" name="ssh_username" value="backup-runner" class="noc-input">
+                <div class="md:col-span-3 rounded-lg bg-white border border-slate-200 p-4 text-xs text-slate-600">
+                    <div class="font-semibold text-slate-800 mb-2">What happens automatically</div>
+                    <ol class="list-decimal ml-4 space-y-1">
+                        <li>Creates the path and a <code>backupguard</code> sub-folder in it. Other folders on the server are not touched.</li>
+                        <li>Creates a <code>backup-runner</code> user that can write only to that folder, with its own SSH key.</li>
+                        <li>Generates a random encryption password for the backups and stores it encrypted.</li>
+                        <li>Connects every WHM server that is already set up, then deletes the stored root password.</li>
+                        <li>Keeps a rolling 7 days of backups.</li>
+                    </ol>
                 </div>
 
-                <div>
-                    <label class="block text-xs font-semibold text-slate-700 mb-1">Access Key ID (S3)</label>
-                    <input type="password" name="access_key" class="noc-input">
-                </div>
-                <div>
-                    <label class="block text-xs font-semibold text-slate-700 mb-1">Secret Access Key (S3)</label>
-                    <input type="password" name="secret_key" class="noc-input">
-                </div>
-                <div>
-                    <label class="block text-xs font-semibold text-slate-700 mb-1">Master Restic/Borg Passphrase (min 12 chars)</label>
-                    <input type="password" name="restic_password" required class="noc-input">
-                </div>
-
-                <div>
-                    <label class="block text-xs font-semibold text-slate-700 mb-1">Rolling Retention Window (Days)</label>
-                    <input type="number" name="keep_within_days" value="7" min="7" required class="noc-input">
-                </div>
-                <div class="flex items-end pb-2">
-                    <label class="inline-flex items-center gap-2 text-xs text-slate-700">
-                        <input type="checkbox" name="is_default" value="1" class="rounded bg-white border-slate-300 text-blue-600">
-                        <span>Set as Default Vault</span>
-                    </label>
-                </div>
-                <div class="flex items-end justify-end gap-2">
+                <div class="md:col-span-3 flex justify-end gap-2">
                     <button type="button" @click="showAdd = false" class="noc-btn-secondary">Cancel</button>
-                    <button type="submit" class="noc-btn-primary">Create Vault</button>
+                    <button type="submit" class="noc-btn-primary">Add &amp; Auto-Setup</button>
                 </div>
             </form>
         </div>
 
         <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
             @foreach($repositories as $repo)
+                @php
+                    $ps = $repo->provisioning_status ?? 'ready';
+                    $psClass = [
+                        'ready' => 'bg-emerald-50 text-emerald-700 border-emerald-200',
+                        'failed' => 'bg-rose-50 text-rose-700 border-rose-200',
+                    ][$ps] ?? 'bg-amber-50 text-amber-700 border-amber-200';
+                    $psLabel = [
+                        'ready' => 'Setup complete',
+                        'failed' => 'Setup failed',
+                        'provisioning' => 'Setting up…',
+                        'pending' => 'Waiting in queue…',
+                    ][$ps] ?? $ps;
+                @endphp
                 <div class="noc-card p-5 space-y-3">
                     <div class="flex items-center justify-between">
                         <div class="flex items-center gap-2.5">
                             <span class="px-2.5 py-0.5 rounded-md text-[11px] font-mono font-semibold uppercase bg-blue-50 text-blue-700 border border-blue-200">{{ $repo->driver }}</span>
                             <h3 class="text-sm font-bold text-slate-900">{{ $repo->name }}</h3>
                         </div>
-                        @if($repo->is_default)
-                            <span class="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">DEFAULT</span>
-                        @endif
+                        <div class="flex items-center gap-2">
+                            <span class="px-2 py-0.5 rounded-md text-[10px] font-semibold border {{ $psClass }}">{{ $psLabel }}</span>
+                            @if($repo->is_default)
+                                <span class="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">DEFAULT</span>
+                            @endif
+                        </div>
                     </div>
                     <div class="text-xs font-mono text-slate-500 space-y-1">
-                        <div>Bucket/Root: <span class="text-slate-900 font-medium">{{ $repo->bucket }}</span></div>
-                        <div>Isolated Base Path: <span class="text-blue-600 font-semibold">{{ $repo->base_path }}</span></div>
+                        @if($repo->ssh_host)
+                            <div>Server: <span class="text-slate-900 font-medium">{{ $repo->ssh_host }}:{{ $repo->ssh_port }}</span></div>
+                        @endif
+                        <div>Folder: <span class="text-blue-600 font-semibold">{{ rtrim($repo->bucket, '/') }}/{{ $repo->base_path }}</span></div>
                         @if($repo->endpoint)
                             <div>Endpoint: <span class="text-slate-700">{{ $repo->endpoint }}</span></div>
                         @endif
                     </div>
+                    @if($repo->provisioning_log)
+                        <details class="text-[11px] text-slate-500">
+                            <summary class="cursor-pointer text-blue-600">Setup log</summary>
+                            <pre class="mt-1 p-2 bg-slate-50 border border-slate-200 rounded whitespace-pre-wrap font-mono">{{ $repo->provisioning_log }}</pre>
+                        </details>
+                    @endif
+                    @if($ps === 'failed')
+                        <form method="POST" action="{{ route('admin.repositories.reprovision', $repo) }}" class="flex flex-wrap items-center gap-2">
+                            @csrf
+                            <input type="text" name="root_username" value="root" class="noc-input text-xs py-1.5 w-24">
+                            <input type="password" name="root_password" required placeholder="Root password" autocomplete="new-password" class="noc-input text-xs py-1.5 w-48">
+                            <button type="submit" class="noc-btn-primary text-xs">Retry Setup</button>
+                        </form>
+                    @endif
                     <div class="pt-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
                         <span>Retention: <strong class="text-slate-900">{{ $repo->keepWithinDays() }}-day rolling</strong></span>
                         <span>{{ $repo->accounts_count }} accounts · {{ $repo->snapshots_count }} snapshots</span>

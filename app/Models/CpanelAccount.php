@@ -17,6 +17,9 @@ class CpanelAccount extends Model
         'whm_server_id',
         'storage_repository_id',
         'username',
+        'cpanel_uuid',
+        'cpanel_created_at',
+        'repo_dir',
         'domain',
         'email',
         'partition',
@@ -44,6 +47,7 @@ class CpanelAccount extends Model
     protected function casts(): array
     {
         return [
+            'cpanel_created_at' => 'integer',
             'uid' => 'integer',
             'gid' => 'integer',
             'disk_used_mb' => 'integer',
@@ -56,6 +60,59 @@ class CpanelAccount extends Model
             'databases_meta' => 'array',
             'last_backup_at' => 'datetime',
         ];
+    }
+
+    /**
+     * Seconds of clock difference allowed between the WHM server and this app
+     * when judging an old record that has no stored identity yet.
+     */
+    public const IDENTITY_CLOCK_SKEW_SECONDS = 900;
+
+    protected static function booted(): void
+    {
+        // New accounts get a folder that includes the record id, so a future account
+        // reusing this username can never open this account's repository.
+        static::creating(function (CpanelAccount $account): void {
+            if (! $account->getKey()) {
+                $account->setAttribute($account->getKeyName(), $account->newUniqueId());
+            }
+            $account->repo_dir ??= $account->username.'-'.strtolower((string) $account->getKey());
+        });
+    }
+
+    /**
+     * Folder name of this account's repository on the destination.
+     */
+    public function repositoryDirectory(): string
+    {
+        return $this->repo_dir ?: $this->username;
+    }
+
+    /**
+     * Does this record belong to the cPanel account that WHM reports right now?
+     * A username freed by termination and taken by a new client must not inherit
+     * the old client's backups.
+     */
+    public function identityMatches(?string $uuid, ?int $createdAt): bool
+    {
+        $uuid = $uuid !== null && $uuid !== '' ? $uuid : null;
+        $createdAt = $createdAt ?: null;
+
+        if ($this->cpanel_uuid && $uuid) {
+            return hash_equals($this->cpanel_uuid, $uuid);
+        }
+
+        if ($this->cpanel_created_at && $createdAt) {
+            return (int) $this->cpanel_created_at === $createdAt;
+        }
+
+        // Record from before identities were stored: an account created after we
+        // first saw this username is a different account.
+        if ($createdAt && $this->created_at) {
+            return $createdAt <= $this->created_at->getTimestamp() + self::IDENTITY_CLOCK_SKEW_SECONDS;
+        }
+
+        return true;
     }
 
     public function whmServer(): BelongsTo

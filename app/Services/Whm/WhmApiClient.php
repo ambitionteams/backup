@@ -79,6 +79,11 @@ class WhmApiClient
         return array_map(function (array $acct): array {
             return [
                 'username' => (string) ($acct['user'] ?? ''),
+                // Who this account really is: a reused username gets a new UUID and start date.
+                'uuid' => isset($acct['uuid']) && $acct['uuid'] !== '' ? (string) $acct['uuid'] : null,
+                'created_at' => isset($acct['unix_startdate']) && (int) $acct['unix_startdate'] > 0
+                    ? (int) $acct['unix_startdate']
+                    : null,
                 'domain' => (string) ($acct['domain'] ?? ''),
                 'email' => isset($acct['email']) ? (string) $acct['email'] : null,
                 'partition' => ltrim((string) ($acct['partition'] ?? 'home'), '/'),

@@ -19,9 +19,9 @@ class ZeroTrustSsoService
     /**
      * Verify server-to-server HMAC-SHA256 signature from WHM/cPanel plugin (FR-5.1).
      */
-    public function verifyHmacSignature(string $payloadJson, string $providedSignature): bool
+    public function verifyHmacSignature(string $payloadJson, string $providedSignature, ?string $secret = null): bool
     {
-        $secret = (string) config('backupserver.sso.hmac_secret');
+        $secret = $secret ?: (string) config('backupserver.sso.hmac_secret');
         $expected = hash_hmac('sha256', $payloadJson, $secret);
 
         return hash_equals($expected, $providedSignature);

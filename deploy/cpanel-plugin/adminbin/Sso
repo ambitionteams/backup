@@ -1,0 +1,89 @@
+#!/usr/local/cpanel/3rdparty/bin/perl
+# BackupGuard AdminBin module (installed at /usr/local/cpanel/bin/admin/BackupGuard/Sso,
+# owner root, mode 0700). cPanel runs it as root on behalf of a cPanel user and
+# supplies the real caller username, so the plugin page cannot lie about who it is.
+#
+# It reads /etc/backupguard/sso.json (root-only), signs a launch request with
+# HMAC-SHA256 and returns a single-use, 60-second, IP-bound portal URL.
+package bin::admin::BackupGuard::Sso;
+
+use strict;
+use warnings;
+
+use parent qw( Cpanel::AdminBin::Script::Call );
+
+use Digest::SHA qw( hmac_sha256_hex );
+use HTTP::Tiny ();
+use JSON::PP   ();
+
+use constant CONFIG_FILE => '/etc/backupguard/sso.json';
+
+__PACKAGE__->run() if !caller;
+
+sub _actions { return qw( LAUNCH ); }
+
+sub LAUNCH {
+    my ( $self, $client_ip ) = @_;
+
+    my $username = $self->get_caller_username();
+    $client_ip = '' if !defined $client_ip || $client_ip !~ /\A[0-9A-Fa-f:.]{2,45}\z/;
+
+    open( my $fh, '<', CONFIG_FILE ) or die "BackupGuard is not configured on this server.\n";
+    my $raw = do { local $/; <$fh> };
+    close($fh);
+    my $cfg = JSON::PP::decode_json($raw);
+
+    # Who this account really is. A username freed by termination and taken by a
+    # new client gets a new UUID and start date, so the backup service can refuse
+    # to hand the new client the old client's backups.
+    my $identity = _account_identity($username);
+    die "Could not read this account's cPanel identity.\n" if !$identity->{uuid} && !$identity->{created_at};
+
+    my $payload = JSON::PP->new->canonical->encode(
+        {
+            whm_server_id => $cfg->{whm_server_id},
+            username      => $username,
+            account_uuid  => $identity->{uuid},
+            account_created_at => $identity->{created_at},
+            client_ip     => $client_ip,
+            timestamp     => 0 + time(),
+        }
+    );
+
+    my $response = HTTP::Tiny->new( timeout => 15, verify_SSL => 1 )->post(
+        $cfg->{api_url},
+        {
+            headers => {
+                'Content-Type'       => 'application/json',
+                'Accept'             => 'application/json',
+                'X-Backup-Signature' => hmac_sha256_hex( $payload, $cfg->{secret} ),
+            },
+            content => $payload,
+        }
+    );
+
+    die "Backup service unavailable (HTTP $response->{status}).\n" if !$response->{success};
+
+    my $data = JSON::PP::decode_json( $response->{content} );
+    die "Backup service did not return a launch link.\n" if !$data->{launch_url};
+
+    return $data->{launch_url};
+}
+
+# /var/cpanel/users/<user> is root-only and written by cPanel itself.
+sub _account_identity {
+    my ($username) = @_;
+    my %id = ( uuid => undef, created_at => undef );
+    return \%id if $username !~ /\A[a-z0-9][a-z0-9_-]{0,31}\z/;
+
+    open( my $fh, '<', "/var/cpanel/users/$username" ) or return \%id;
+    while ( my $line = <$fh> ) {
+        if    ( $line =~ /\AUUID=([0-9A-Za-z-]{8,64})\s*\z/ ) { $id{uuid}       = $1; }
+        elsif ( $line =~ /\ASTARTDATE=(\d{1,12})\s*\z/ )      { $id{created_at} = 0 + $1; }
+    }
+    close($fh);
+
+    return \%id;
+}
+
+1;

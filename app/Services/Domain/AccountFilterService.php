@@ -12,6 +12,17 @@ class AccountFilterService
 {
     public const EXCLUSION_REASON = 'EXCEEDS_20GB_QUOTA_THRESHOLD';
 
+    public const BELOW_MIN_REASON = 'BELOW_MINIMUM_SIZE_THRESHOLD';
+
+    /** Back up only accounts up to the size threshold (SRS v1.1 default). */
+    public const MODE_MAX = 'max';
+
+    /** Back up only accounts larger than the size threshold. */
+    public const MODE_MIN = 'min';
+
+    /** Back up every account regardless of size. */
+    public const MODE_ALL = 'all';
+
     public function __construct(
         private readonly SecurityLogger $securityLogger
     ) {}
@@ -47,12 +58,23 @@ class AccountFilterService
             ];
         }
 
-        if ($account->disk_used_mb > $thresholdMb) {
+        $mode = $server?->size_filter_mode ?: self::MODE_MAX;
+
+        // 'max': back up only accounts up to the threshold (SRS v1.1 FR-2)
+        // 'min': back up only accounts larger than the threshold
+        $outsideRange = match ($mode) {
+            self::MODE_MIN => $account->disk_used_mb <= $thresholdMb,
+            self::MODE_ALL => false,
+            default => $account->disk_used_mb > $thresholdMb,
+        };
+        $reason = $mode === self::MODE_MIN ? self::BELOW_MIN_REASON : self::EXCLUSION_REASON;
+
+        if ($outsideRange) {
             if ($account->allow_oversize_override) {
                 return [
                     'eligible' => true,
                     'excluded_by_size' => true,
-                    'reason' => self::EXCLUSION_REASON,
+                    'reason' => $reason,
                     'threshold_mb' => $thresholdMb,
                     'override_active' => true,
                 ];
@@ -61,7 +83,7 @@ class AccountFilterService
             return [
                 'eligible' => false,
                 'excluded_by_size' => true,
-                'reason' => self::EXCLUSION_REASON,
+                'reason' => $reason,
                 'threshold_mb' => $thresholdMb,
                 'override_active' => false,
             ];
@@ -89,7 +111,8 @@ class AccountFilterService
             'exclusion_reason' => $result['reason'],
         ])->save();
 
-        if (! $result['eligible'] && $result['excluded_by_size'] && (! $wasExcluded || $context === 'pre_backup_guard')) {
+        // Alert only for oversize exclusions; "too small" accounts are expected in 'min' mode.
+        if (! $result['eligible'] && $result['reason'] === self::EXCLUSION_REASON && (! $wasExcluded || $context === 'pre_backup_guard')) {
             $this->securityLogger->log(
                 action: 'account.oversize_excluded',
                 actorType: 'system',

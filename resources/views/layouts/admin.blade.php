@@ -29,7 +29,7 @@
                         ['route' => 'admin.dashboard', 'label' => 'NOC Telemetry', 'icon' => 'activity', 'pattern' => 'admin.dashboard'],
                         ['route' => 'admin.servers.index', 'label' => 'WHM Servers', 'icon' => 'server', 'pattern' => 'admin.servers.*'],
                         ['route' => 'admin.accounts.index', 'label' => 'cPanel Accounts', 'icon' => 'users', 'pattern' => 'admin.accounts.*'],
-                        ['route' => 'admin.repositories.index', 'label' => 'Storage Vaults', 'icon' => 'hard-drive', 'pattern' => 'admin.repositories.*'],
+                        ['route' => 'admin.repositories.index', 'label' => 'Destinations', 'icon' => 'hard-drive', 'pattern' => 'admin.repositories.*'],
                         ['route' => 'admin.snapshots.index', 'label' => 'Snapshots & Restores', 'icon' => 'history', 'pattern' => 'admin.snapshots.*'],
                         ['route' => 'admin.audit.index', 'label' => 'Security & Audit', 'icon' => 'lock', 'pattern' => 'admin.audit.*'],
                     ];

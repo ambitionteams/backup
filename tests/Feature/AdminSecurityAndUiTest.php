@@ -29,7 +29,7 @@ class AdminSecurityAndUiTest extends TestCase
         $payloads = [
             "' OR 1=1 --",
             "admin@backupserver.local' OR '1'='1",
-            "admin@backupserver.local\"; DROP TABLE users; --",
+            'admin@backupserver.local"; DROP TABLE users; --',
             "admin@backupserver.local' UNION SELECT 1,2,3 --",
         ];
 
@@ -83,7 +83,7 @@ class AdminSecurityAndUiTest extends TestCase
 
         $this->get('/admin')->assertStatus(200)->assertSee('Multi-Server Backup Telemetry');
         $this->get('/admin/servers')->assertStatus(200)->assertSee('Connected WHM/cPanel Nodes');
-        $this->get('/admin/repositories')->assertStatus(200)->assertSee('Add Storage Vault');
+        $this->get('/admin/repositories')->assertStatus(200)->assertSee('Add Destination');
         $this->get('/admin/accounts')->assertStatus(200)->assertSee('Excluded >20GB');
         $this->get('/admin/snapshots')->assertStatus(200)->assertSee('7-Day Retention Prune');
         $this->get('/admin/audit')->assertStatus(200)->assertSee('Fail2ban');
