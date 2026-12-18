@@ -10,7 +10,7 @@ use Tests\TestCase;
 
 class WhmTokenHttpsFallbackTest extends TestCase
 {
-    private function call(WhmServer $server): string
+    private function createToken(WhmServer $server): string
     {
         $method = new \ReflectionMethod(ServerAutoProvisioner::class, 'createTokenOverHttps');
 
@@ -32,7 +32,7 @@ class WhmTokenHttpsFallbackTest extends TestCase
             '*api_token_create*' => Http::response(['data' => ['token' => 'TOKEN123'], 'metadata' => ['result' => 1]]),
         ]);
 
-        $this->assertSame('TOKEN123', $this->call($this->server()));
+        $this->assertSame('TOKEN123', $this->createToken($this->server()));
         Http::assertSent(fn (Request $r) => str_starts_with($r->url(), 'https://whm.example.test:2087/json-api/api_token_create')
             && $r->hasHeader('Authorization', 'Basic '.base64_encode('root:rootpw')));
     }
@@ -42,6 +42,6 @@ class WhmTokenHttpsFallbackTest extends TestCase
         Http::fake(['*' => Http::response(['metadata' => ['result' => 0, 'reason' => 'Access denied']], 403)]);
 
         $this->expectExceptionMessage('Access denied');
-        $this->call($this->server());
+        $this->createToken($this->server());
     }
 }
