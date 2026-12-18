@@ -4,22 +4,22 @@
 
 @layer base {
     body {
-        @apply bg-slate-950 text-slate-100 antialiased selection:bg-cyan-500/30 selection:text-cyan-200;
+        @apply bg-[#F4F7FB] text-slate-800 antialiased selection:bg-blue-100 selection:text-blue-900;
     }
 }
 
 .noc-card {
-    @apply bg-slate-900/90 border border-slate-800/90 rounded-xl shadow-lg shadow-black/20;
+    @apply bg-white border border-slate-200/90 rounded-2xl shadow-sm shadow-slate-200/60;
 }
 
 .noc-input {
-    @apply w-full rounded-lg bg-slate-950/90 border border-slate-700/80 text-slate-100 placeholder-slate-500 text-sm focus:border-cyan-500 focus:ring-cyan-500/30;
+    @apply w-full rounded-xl bg-white border border-slate-300 text-slate-900 placeholder-slate-400 text-sm focus:border-blue-600 focus:ring-blue-500/20 shadow-sm;
 }
 
 .noc-btn-primary {
-    @apply inline-flex items-center justify-center gap-2 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-semibold text-sm px-4 py-2 transition shadow-sm shadow-cyan-500/20 disabled:opacity-50;
+    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm px-4 py-2 transition shadow-sm shadow-blue-600/25 disabled:opacity-50;
 }
 
 .noc-btn-secondary {
-    @apply inline-flex items-center justify-center gap-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-medium text-sm px-3.5 py-2 transition;
+    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 font-medium text-sm px-3.5 py-2 transition shadow-sm;
 }

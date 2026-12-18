@@ -5,12 +5,11 @@
 
 @section('content')
     <div x-data="{ overrideAccount: null, overrideName: '', overrideCurrent: false }" class="space-y-5">
-        <!-- Filters & Search -->
         <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
             <div class="flex flex-wrap items-center gap-1.5">
                 @foreach(['all' => 'All Accounts', 'eligible' => 'Eligible', 'excluded' => 'Excluded >20GB', 'override' => 'Oversize Override', 'orphaned' => 'Orphaned (Soft-Deleted)'] as $key => $label)
                     <a href="{{ route('admin.accounts.index', ['filter' => $key, 'q' => $search]) }}"
-                       class="px-3 py-1.5 rounded-lg text-xs font-medium transition {{ $filter === $key ? 'bg-cyan-500 text-slate-950 font-semibold' : 'bg-slate-900 text-slate-300 hover:bg-slate-800 border border-slate-800' }}">
+                       class="px-3.5 py-1.5 rounded-xl text-xs font-semibold transition {{ $filter === $key ? 'bg-blue-600 text-white shadow-sm shadow-blue-600/25' : 'bg-white text-slate-600 hover:bg-blue-50 hover:text-blue-700 border border-slate-200' }}">
                         {{ $label }}
                     </a>
                 @endforeach
@@ -26,7 +25,7 @@
         <div class="noc-card overflow-hidden">
             <div class="overflow-x-auto">
                 <table class="w-full text-left text-xs">
-                    <thead class="bg-slate-950/80 text-slate-400 font-mono uppercase text-[11px]">
+                    <thead class="bg-slate-50 text-slate-500 font-mono uppercase text-[11px] border-b border-slate-200">
                         <tr>
                             <th class="px-4 py-3">Account / Domain</th>
                             <th class="px-4 py-3">WHM Server</th>
@@ -36,34 +35,34 @@
                             <th class="px-4 py-3 text-right">Actions</th>
                         </tr>
                     </thead>
-                    <tbody class="divide-y divide-slate-800/60">
+                    <tbody class="divide-y divide-slate-100">
                         @forelse($accounts as $account)
-                            <tr class="hover:bg-slate-900/40">
+                            <tr class="hover:bg-blue-50/30">
                                 <td class="px-4 py-3">
-                                    <div class="font-semibold text-white">{{ $account->username }}</div>
-                                    <div class="text-[11px] text-slate-400">{{ $account->domain }}</div>
+                                    <div class="font-bold text-slate-900">{{ $account->username }}</div>
+                                    <div class="text-[11px] text-slate-500">{{ $account->domain }}</div>
                                 </td>
-                                <td class="px-4 py-3 font-mono text-slate-300">{{ $account->whmServer?->name }}</td>
+                                <td class="px-4 py-3 font-mono text-slate-600">{{ $account->whmServer?->name }}</td>
                                 <td class="px-4 py-3 font-mono">
-                                    <span class="{{ $account->disk_used_mb > ($account->whmServer?->account_size_limit_mb ?? 20480) ? 'text-amber-300 font-semibold' : 'text-slate-200' }}">
+                                    <span class="{{ $account->disk_used_mb > ($account->whmServer?->account_size_limit_mb ?? 20480) ? 'text-amber-600 font-bold' : 'text-slate-800 font-medium' }}">
                                         {{ number_format($account->disk_used_mb) }} MB
                                     </span>
-                                    <div class="text-[11px] text-slate-500">({{ $account->diskUsedGb() }} GB)</div>
+                                    <div class="text-[11px] text-slate-400">({{ $account->diskUsedGb() }} GB)</div>
                                 </td>
                                 <td class="px-4 py-3">
                                     @if($account->trashed())
-                                        <span class="px-2 py-0.5 rounded bg-slate-800 text-slate-400 font-mono text-[11px]">Orphaned</span>
+                                        <span class="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600 font-mono text-[11px]">Orphaned</span>
                                     @elseif($account->is_excluded_by_size && ! $account->allow_oversize_override)
-                                        <span class="px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 font-mono text-[11px]">EXCEEDS_20GB</span>
+                                        <span class="px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 font-mono font-semibold text-[11px]">EXCEEDS_20GB</span>
                                     @elseif($account->allow_oversize_override)
-                                        <span class="px-2 py-0.5 rounded bg-indigo-500/15 text-indigo-300 border border-indigo-500/30 font-mono text-[11px]">OVERRIDE_ACTIVE</span>
+                                        <span class="px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 font-mono font-semibold text-[11px]">OVERRIDE_ACTIVE</span>
                                     @else
-                                        <span class="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-mono text-[11px]">ELIGIBLE</span>
+                                        <span class="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-mono font-semibold text-[11px]">ELIGIBLE</span>
                                     @endif
                                 </td>
-                                <td class="px-4 py-3 text-slate-400 font-mono">
+                                <td class="px-4 py-3 text-slate-500 font-mono">
                                     {{ $account->last_backup_at ? $account->last_backup_at->diffForHumans() : 'Never' }}
-                                    <div class="text-[11px] text-slate-500">{{ $account->snapshots_count }} snapshots</div>
+                                    <div class="text-[11px] text-slate-400">{{ $account->snapshots_count }} snapshots</div>
                                 </td>
                                 <td class="px-4 py-3 text-right">
                                     <div class="inline-flex items-center gap-1.5">
@@ -91,27 +90,27 @@
                     </tbody>
                 </table>
             </div>
-            <div class="px-4 py-3 border-t border-slate-800/80">
+            <div class="px-4 py-3 border-t border-slate-100">
                 {{ $accounts->links() }}
             </div>
         </div>
 
-        <!-- Oversize Override Modal (FR-2.3) -->
-        <div x-show="overrideAccount !== null" x-cloak class="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-            <div class="noc-card max-w-md w-full p-6 space-y-4 border-cyan-500/40">
-                <h3 class="text-sm font-semibold text-white">FR-2.3 Oversize Whitelist Override — <span class="text-cyan-400 font-mono" x-text="overrideName"></span></h3>
-                <p class="text-xs text-slate-400">All overrides require a mandatory justification recorded in the immutable <code class="text-slate-200">audit_logs</code> table.</p>
+        <!-- Oversize Override Modal -->
+        <div x-show="overrideAccount !== null" x-cloak class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-sm p-4">
+            <div class="noc-card max-w-md w-full p-6 space-y-4 border-blue-200 shadow-2xl">
+                <h3 class="text-sm font-bold text-slate-900">FR-2.3 Oversize Whitelist Override — <span class="text-blue-600 font-mono" x-text="overrideName"></span></h3>
+                <p class="text-xs text-slate-500">All overrides require a mandatory justification recorded in the immutable <code class="text-slate-800 font-semibold">audit_logs</code> table.</p>
                 <form method="POST" :action="'/admin/accounts/' + overrideAccount + '/override-oversize'" class="space-y-4">
                     @csrf
                     <div>
-                        <label class="block text-xs text-slate-300 mb-1">Override Decision</label>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">Override Decision</label>
                         <select name="allow_oversize_override" class="noc-input" x-model="overrideCurrent">
                             <option value="1">Enable Oversize Backup Override</option>
                             <option value="0">Revoke Override (Enforce 20GB Cap)</option>
                         </select>
                     </div>
                     <div>
-                        <label class="block text-xs text-slate-300 mb-1">Mandatory Justification Note</label>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">Mandatory Justification Note</label>
                         <textarea name="justification" rows="3" required minlength="10" class="noc-input" placeholder="Ticket # / SLA approval reason..."></textarea>
                     </div>
                     <div class="flex justify-end gap-2">
