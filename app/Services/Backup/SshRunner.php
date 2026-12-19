@@ -14,6 +14,9 @@ class SshRunner
     /** Root-owned wrapper installed by ServerAutoProvisioner; the only sudo rule backup-runner has. */
     public const REMOTE_WRAPPER = '/usr/local/sbin/backupguard-run';
 
+    /** Called about once a minute while a remote command runs (worker heartbeat). */
+    public ?\Closure $heartbeat = null;
+
     /**
      * Stdin protocol understood by backupguard-run:
      *   "KEY base64(value)" lines, one blank line, then the bash script.
@@ -79,7 +82,16 @@ class SshRunner
             // command-line arguments (which are visible in /proc/<pid>/cmdline).
             $process = new Process($command, null, null, $this->buildStdin($env, $remoteCommand), $timeoutSeconds);
             try {
-                $process->run();
+                $process->start();
+                $lastBeat = time();
+                while ($process->isRunning()) {
+                    $process->checkTimeout();
+                    if ($this->heartbeat && time() - $lastBeat >= 60) {
+                        ($this->heartbeat)();
+                        $lastBeat = time();
+                    }
+                    usleep(200000);
+                }
             } catch (ProcessTimedOutException) {
                 throw new SshTimeoutException("{$server->hostname} did not answer within {$timeoutSeconds} seconds over SSH (the server is probably busy). It will be retried automatically.");
             }

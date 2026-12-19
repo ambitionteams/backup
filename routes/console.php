@@ -3,6 +3,7 @@
 use Illuminate\Support\Facades\Schedule;
 
 Schedule::command('backup:health-check')->everyFiveMinutes()->withoutOverlapping();
+Schedule::command('backup:recover-stale')->everyFiveMinutes()->withoutOverlapping();
 Schedule::command('backup:sync-accounts')->everySixHours()->withoutOverlapping();
 // Backup times are in the clients' local time (default India, 02:00 = quiet night hours).
 $tz = config('backupserver.schedule_timezone', 'Asia/Kolkata');

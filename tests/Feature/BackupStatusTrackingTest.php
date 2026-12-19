@@ -120,6 +120,41 @@ class BackupStatusTrackingTest extends TestCase
             ->assertOk()->assertSee('Health check slow')->assertSee('Backups are not affected')->assertDontSee('Health check failed');
     }
 
+    public function test_backup_whose_worker_died_is_requeued_and_frees_the_server_slot(): void
+    {
+        config(['queue.default' => 'database']);
+        [$server, $dead] = $this->fixture();
+        $alive = CpanelAccount::create([
+            'whm_server_id' => $server->id, 'storage_repository_id' => $dead->storage_repository_id,
+            'username' => 'livesite', 'domain' => 'livesite.com', 'disk_used_mb' => 30000,
+        ]);
+        $server->update(['max_concurrent_backups' => 2]);
+
+        // Dead worker: slot + overlap lock taken, job reserved, no heartbeat for hours.
+        $this->assertNotNull(RunAccountBackupJob::acquireServerSlot($server->id, 2, $dead->id));
+        \Illuminate\Support\Facades\Cache::forget(RunAccountBackupJob::heartbeatKey($dead->id));
+        \Illuminate\Support\Facades\Cache::lock(RunAccountBackupJob::overlapLockKey($dead->id), 44000)->get();
+        $dead->update(['last_backup_status' => 'running', 'last_backup_attempt_at' => now()->subHours(8)]);
+        \Illuminate\Support\Facades\DB::table('jobs')->insert([
+            'queue' => 'backups-default', 'payload' => json_encode(['data' => ['command' => 'cpanelAccountId";s:36:"'.$dead->id.'"']]),
+            'attempts' => 4, 'reserved_at' => now()->subHours(8)->timestamp, 'available_at' => now()->subHours(8)->timestamp, 'created_at' => now()->subHours(8)->timestamp,
+        ]);
+
+        // Live worker: long backup still sending heartbeats.
+        $this->assertNotNull(RunAccountBackupJob::acquireServerSlot($server->id, 2, $alive->id));
+        RunAccountBackupJob::beat($alive->id);
+        $alive->update(['last_backup_status' => 'running', 'last_backup_attempt_at' => now()->subHours(2)]);
+
+        $this->artisan('backup:recover-stale')->assertSuccessful();
+
+        $this->assertSame('queued', $dead->fresh()->last_backup_status);
+        $this->assertNull(\Illuminate\Support\Facades\DB::table('jobs')->value('reserved_at'), 'dead job goes back to the queue');
+        $this->assertTrue(\Illuminate\Support\Facades\Cache::lock(RunAccountBackupJob::overlapLockKey($dead->id), 10)->get());
+        $this->assertSame('running', $alive->fresh()->last_backup_status, 'live backup is left alone');
+        $this->assertNotNull(RunAccountBackupJob::acquireServerSlot($server->id, 2, 'next'), 'dead slot is free again');
+        $this->assertNull(RunAccountBackupJob::acquireServerSlot($server->id, 2, 'other'), 'live slot stays taken');
+    }
+
     public function test_backup_job_is_unique_per_account_and_tolerates_load_waits(): void
     {
         $job = new RunAccountBackupJob('acc-1');

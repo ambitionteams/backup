@@ -133,31 +133,60 @@ class RunAccountBackupJob implements ShouldBeUnique, ShouldQueue
 
         // 2. Per-server concurrency limit: at most max_concurrent_backups at once, whatever
         // the queue driver or however many workers are alive (CloudLinux limits per user).
-        $slot = self::acquireServerSlot($server->id, (int) $server->max_concurrent_backups);
+        $slot = self::acquireServerSlot($server->id, (int) $server->max_concurrent_backups, $account->id);
         if (! $slot) {
             $this->release(120);
 
             return;
         }
 
+        // Heartbeat: proves this worker is alive. backup:recover-stale requeues a backup whose
+        // worker was killed (it would otherwise sit "running" until the 12h queue timeout).
+        self::beat($account->id);
+        $sshRunner->heartbeat = fn () => self::beat($account->id);
+
         try {
             $this->runWithSlot($account, $server, $repository, $sshRunner, $resticRunner, $borgRunner, $securityLogger);
         } finally {
+            $sshRunner->heartbeat = null;
+            Cache::forget(self::heartbeatKey($account->id));
             $slot->release();
         }
     }
 
     /** Take one of the server's backup slots, or null when all are busy. */
-    public static function acquireServerSlot(string $serverId, int $max): ?Lock
+    public static function acquireServerSlot(string $serverId, int $max, ?string $ownerAccountId = null): ?Lock
     {
         for ($i = 0; $i < max(1, $max); $i++) {
-            $lock = Cache::lock("backup_server_slot:{$serverId}:{$i}", 44000);
+            $lock = Cache::lock(self::slotKey($serverId, $i), 44000);
             if ($lock->get()) {
+                Cache::put(self::slotKey($serverId, $i).":owner", (string) $ownerAccountId, 44000);
+
                 return $lock;
             }
         }
 
         return null;
+    }
+
+    public static function slotKey(string $serverId, int $i): string
+    {
+        return "backup_server_slot:{$serverId}:{$i}";
+    }
+
+    public static function heartbeatKey(string $accountId): string
+    {
+        return "backup_heartbeat:{$accountId}";
+    }
+
+    public static function beat(string $accountId): void
+    {
+        Cache::put(self::heartbeatKey($accountId), time(), 600);
+    }
+
+    public static function overlapLockKey(string $accountId): string
+    {
+        return (new WithoutOverlapping("account_backup:{$accountId}"))->getLockKey(new self($accountId));
     }
 
     private function runWithSlot(
