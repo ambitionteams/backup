@@ -15,4 +15,4 @@ Schedule::command('backup:verify-integrity')->dailyAt('05:30')->withoutOverlappi
 Schedule::command('queue:work --queue=maintenance --stop-when-empty --sleep=3')
     ->everyMinute()->withoutOverlapping(30)->runInBackground();
 Schedule::command('queue:work --queue=backups-high,backups-default --stop-when-empty --sleep=3')
-    ->everyMinute()->withoutOverlapping(370)->runInBackground();
+    ->everyMinute()->withoutOverlapping(740)->runInBackground();

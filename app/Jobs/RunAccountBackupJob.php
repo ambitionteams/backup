@@ -32,7 +32,7 @@ class RunAccountBackupJob implements ShouldBeUnique, ShouldQueue
     public int $uniqueFor = 43200;
 
     // Large (>20 GB) accounts can take hours; must stay below the queue's retry_after.
-    public int $timeout = 21600;
+    public int $timeout = 43000;
 
     public function __construct(
         public readonly string $cpanelAccountId,
@@ -96,7 +96,7 @@ class RunAccountBackupJob implements ShouldBeUnique, ShouldQueue
     public function middleware(): array
     {
         return [
-            (new WithoutOverlapping("account_backup:{$this->cpanelAccountId}"))->releaseAfter(120)->expireAfter(22000),
+            (new WithoutOverlapping("account_backup:{$this->cpanelAccountId}"))->releaseAfter(120)->expireAfter(44000),
         ];
     }
 
@@ -151,7 +151,7 @@ class RunAccountBackupJob implements ShouldBeUnique, ShouldQueue
     public static function acquireServerSlot(string $serverId, int $max): ?Lock
     {
         for ($i = 0; $i < max(1, $max); $i++) {
-            $lock = Cache::lock("backup_server_slot:{$serverId}:{$i}", 22000);
+            $lock = Cache::lock("backup_server_slot:{$serverId}:{$i}", 44000);
             if ($lock->get()) {
                 return $lock;
             }

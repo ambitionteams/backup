@@ -13,7 +13,7 @@ class ExecuteRestoreJob implements ShouldQueue
 
     public int $tries = 1;
 
-    public int $timeout = 21600;
+    public int $timeout = 43000;
 
     public function __construct(
         public readonly string $restoreRequestId

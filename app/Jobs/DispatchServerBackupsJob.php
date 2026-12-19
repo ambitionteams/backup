@@ -38,7 +38,7 @@ class DispatchServerBackupsJob implements ShouldQueue
 
             // A backup that is really still running keeps its status; a stale one (worker killed) is re-queued.
             $stillRunning = $account->last_backup_status === 'running'
-                && $account->last_backup_attempt_at?->gt(now()->subHours(7));
+                && $account->last_backup_attempt_at?->gt(now()->subHours(12));
             if (! $stillRunning) {
                 $account->update(['last_backup_status' => 'queued', 'last_backup_error' => null]);
             }

@@ -109,7 +109,7 @@ class ConnectionTestAndWorkerTest extends TestCase
 
         $this->assertStringContainsString('queue:work --queue=maintenance ', $commands);
         $this->assertStringContainsString('queue:work --queue=backups-high,backups-default ', $commands);
-        $this->assertGreaterThan(21600, config('queue.connections.database.retry_after'), 'long backups must not be retried while still running');
+        $this->assertGreaterThan(43000, config('queue.connections.database.retry_after'), 'long backups must not be retried while still running');
     }
 
     public function test_banner_warns_when_jobs_are_stuck(): void
