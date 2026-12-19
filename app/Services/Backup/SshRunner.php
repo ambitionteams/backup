@@ -15,7 +15,7 @@ class SshRunner
     public const REMOTE_WRAPPER = '/usr/local/sbin/backupguard-run';
 
     /** Called about once a minute while a remote command runs (worker heartbeat). */
-    public ?\Closure $heartbeat = null;
+    public static ?\Closure $heartbeat = null;
 
     /**
      * Stdin protocol understood by backupguard-run:
@@ -86,8 +86,8 @@ class SshRunner
                 $lastBeat = time();
                 while ($process->isRunning()) {
                     $process->checkTimeout();
-                    if ($this->heartbeat && time() - $lastBeat >= 60) {
-                        ($this->heartbeat)();
+                    if (self::$heartbeat && time() - $lastBeat >= 60) {
+                        (self::$heartbeat)();
                         $lastBeat = time();
                     }
                     usleep(200000);

@@ -143,12 +143,12 @@ class RunAccountBackupJob implements ShouldBeUnique, ShouldQueue
         // Heartbeat: proves this worker is alive. backup:recover-stale requeues a backup whose
         // worker was killed (it would otherwise sit "running" until the 12h queue timeout).
         self::beat($account->id);
-        $sshRunner->heartbeat = fn () => self::beat($account->id);
+        SshRunner::$heartbeat = fn () => self::beat($account->id);
 
         try {
             $this->runWithSlot($account, $server, $repository, $sshRunner, $resticRunner, $borgRunner, $securityLogger);
         } finally {
-            $sshRunner->heartbeat = null;
+            SshRunner::$heartbeat = null;
             Cache::forget(self::heartbeatKey($account->id));
             $slot->release();
         }
@@ -167,6 +167,29 @@ class RunAccountBackupJob implements ShouldBeUnique, ShouldQueue
         }
 
         return null;
+    }
+
+    /**
+     * Run other heavy repo work (prune, integrity check) in a backup slot of the server, with
+     * the same heartbeat, so it never runs alongside a backup. False when all slots are busy.
+     */
+    public static function withServerSlot(WhmServer $server, string $owner, callable $work): bool
+    {
+        $slot = self::acquireServerSlot($server->id, (int) $server->max_concurrent_backups, $owner);
+        if (! $slot) {
+            return false;
+        }
+        self::beat($owner);
+        SshRunner::$heartbeat = fn () => self::beat($owner);
+        try {
+            $work();
+        } finally {
+            SshRunner::$heartbeat = null;
+            Cache::forget(self::heartbeatKey($owner));
+            $slot->release();
+        }
+
+        return true;
     }
 
     public static function slotKey(string $serverId, int $i): string

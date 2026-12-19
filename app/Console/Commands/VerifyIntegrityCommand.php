@@ -19,7 +19,9 @@ class VerifyIntegrityCommand extends Command
         $snapshots = BackupSnapshot::query()
             ->where('status', 'verified')
             ->where('snapshot_time', '>=', now()->subDays($days))
-            ->get();
+            ->orderByDesc('snapshot_time')
+            ->get()
+            ->unique('cpanel_account_id');
 
         foreach ($snapshots as $snapshot) {
             VerifySnapshotIntegrityJob::dispatch($snapshot->id);

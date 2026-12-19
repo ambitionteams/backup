@@ -16,7 +16,19 @@ class PruneRetentionJob implements ShouldQueue
     public function __construct(
         public readonly string $cpanelAccountId
     ) {
-        $this->onQueue('maintenance');
+        // Same queue/worker as backups and one server slot: heavy repo work never overlaps a backup.
+        $this->onQueue('backups-default');
+    }
+
+    public int $tries = 0;
+
+    public int $maxExceptions = 1;
+
+    public int $timeout = 3700;
+
+    public function retryUntil(): \DateTimeInterface
+    {
+        return now()->addHours(20);
     }
 
     public function handle(
@@ -32,9 +44,17 @@ class PruneRetentionJob implements ShouldQueue
         $server = $account->whmServer;
         $repository = $account->storageRepository;
 
-        $result = $server->backup_engine === 'borg'
-            ? $borgRunner->pruneRetention($server, $account, $repository)
-            : $resticRunner->pruneRetention($server, $account, $repository);
+        $result = null;
+        $ran = RunAccountBackupJob::withServerSlot($server, 'prune:'.$account->id, function () use (&$result, $server, $account, $repository, $resticRunner, $borgRunner) {
+            $result = $server->backup_engine === 'borg'
+                ? $borgRunner->pruneRetention($server, $account, $repository)
+                : $resticRunner->pruneRetention($server, $account, $repository);
+        });
+        if (! $ran) {
+            $this->release(300);
+
+            return;
+        }
 
         $securityLogger->log(
             action: $result['aborted'] ? 'backup.prune_aborted_safety_guard' : 'backup.prune_completed',

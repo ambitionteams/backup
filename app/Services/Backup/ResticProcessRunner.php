@@ -67,7 +67,8 @@ class ResticProcessRunner
         $cleanup = $this->sshRunner->buildCleanupDbStagingCommand($account);
 
         $resticCmd = 'restic snapshots --json >/dev/null 2>&1 || restic init --json >/dev/null; '.self::politeHeavyCommand(
-            sprintf('restic backup %s %s --exclude-caches --json', escapeshellarg($home), $tagFlags),
+            // --retry-lock: wait for a nightly prune/check on this repo instead of failing.
+            sprintf('restic backup %s %s --exclude-caches --retry-lock 1h --json', escapeshellarg($home), $tagFlags),
             $home
         );
 
@@ -160,9 +161,11 @@ SH;
     public function checkIntegrity(WhmServer $server, CpanelAccount $account, StorageRepository $repository): bool
     {
         $env = $this->buildEnv($account, $repository);
-        $cmd = 'nice -n 19 ionice -c 3 restic check --read-data-subset=5% --json';
+        // Outside the LVE with the same caps as a backup; `timeout` stops it on the server too
+        // (killing only the SSH session would leave restic running there).
+        $cmd = self::politeHeavyCommand('timeout 3300 restic check --read-data-subset=1/20 --retry-lock 30m --json', '/root');
 
-        $result = $this->sshRunner->run($server, $cmd, $env, 900);
+        $result = $this->sshRunner->run($server, $cmd, $env, 3600);
 
         return $result['exit_code'] === 0;
     }
@@ -192,11 +195,12 @@ SH;
 
         $env = $this->buildEnv($account, $repository);
         $cmd = sprintf(
-            'nice -n 19 ionice -c 3 restic forget --keep-within %dd --prune --json',
+            'timeout 3300 restic forget --keep-within %dd --prune --retry-lock 30m --json',
             $keepDays
         );
+        $cmd = self::politeHeavyCommand($cmd, '/root');
 
-        $result = $this->sshRunner->run($server, $cmd, $env, 1800);
+        $result = $this->sshRunner->run($server, $cmd, $env, 3600);
         if ($result['exit_code'] !== 0) {
             throw new RuntimeException("Restic prune failed for {$account->username}: {$result['stderr']}");
         }

@@ -155,6 +155,25 @@ class BackupStatusTrackingTest extends TestCase
         $this->assertNull(RunAccountBackupJob::acquireServerSlot($server->id, 2, 'other'), 'live slot stays taken');
     }
 
+    public function test_prune_and_check_share_the_server_slot_and_heartbeat(): void
+    {
+        [$server] = $this->fixture();
+        $server->update(['max_concurrent_backups' => 1]);
+
+        $ran = RunAccountBackupJob::withServerSlot($server, 'verify:acc-1', function () use ($server) {
+            // Heartbeat is process-wide: the SshRunner inside ResticProcessRunner sees it too.
+            $this->assertNotNull(\App\Services\Backup\SshRunner::$heartbeat);
+            $this->assertTrue(\Illuminate\Support\Facades\Cache::has(RunAccountBackupJob::heartbeatKey('verify:acc-1')));
+            $this->assertNull(RunAccountBackupJob::acquireServerSlot($server->id, 1, 'backup'), 'a backup waits while a check runs');
+        });
+
+        $this->assertTrue($ran);
+        $this->assertNull(\App\Services\Backup\SshRunner::$heartbeat);
+        $this->assertNotNull(RunAccountBackupJob::acquireServerSlot($server->id, 1, 'backup'), 'slot is free after the check');
+        $this->assertSame('backups-default', (new \App\Jobs\VerifySnapshotIntegrityJob('s'))->queue);
+        $this->assertSame('backups-default', (new \App\Jobs\PruneRetentionJob('a'))->queue);
+    }
+
     public function test_backup_job_is_unique_per_account_and_tolerates_load_waits(): void
     {
         $job = new RunAccountBackupJob('acc-1');

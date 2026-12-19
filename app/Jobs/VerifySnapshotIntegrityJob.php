@@ -15,7 +15,19 @@ class VerifySnapshotIntegrityJob implements ShouldQueue
     public function __construct(
         public readonly string $backupSnapshotId
     ) {
-        $this->onQueue('maintenance');
+        // Same queue/worker as backups and one server slot: heavy repo work never overlaps a backup.
+        $this->onQueue('backups-default');
+    }
+
+    public int $tries = 0;
+
+    public int $maxExceptions = 1;
+
+    public int $timeout = 3700;
+
+    public function retryUntil(): \DateTimeInterface
+    {
+        return now()->addHours(20);
     }
 
     public function handle(ResticProcessRunner $resticRunner, BorgProcessRunner $borgRunner): void
@@ -29,9 +41,17 @@ class VerifySnapshotIntegrityJob implements ShouldQueue
         $server = $account->whmServer;
         $repository = $snapshot->storageRepository;
 
-        $ok = $snapshot->engine === 'borg'
-            ? $borgRunner->checkIntegrity($server, $account, $repository)
-            : $resticRunner->checkIntegrity($server, $account, $repository);
+        $ok = false;
+        $ran = RunAccountBackupJob::withServerSlot($server, 'verify:'.$account->id, function () use (&$ok, $snapshot, $server, $account, $repository, $resticRunner, $borgRunner) {
+            $ok = $snapshot->engine === 'borg'
+                ? $borgRunner->checkIntegrity($server, $account, $repository)
+                : $resticRunner->checkIntegrity($server, $account, $repository);
+        });
+        if (! $ran) {
+            $this->release(300);
+
+            return;
+        }
 
         $snapshot->update([
             'status' => $ok ? 'verified' : 'failed',

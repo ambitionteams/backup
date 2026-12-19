@@ -9,8 +9,10 @@ Schedule::command('backup:sync-accounts')->everySixHours()->withoutOverlapping()
 $tz = config('backupserver.schedule_timezone', 'Asia/Kolkata');
 $at = config('backupserver.backup_time', '02:00');
 Schedule::command('backup:dispatch-scheduled')->dailyAt($at)->timezone($tz)->withoutOverlapping();
-Schedule::command('backup:prune-7day-retention')->dailyAt('10:00')->timezone($tz)->withoutOverlapping();
-Schedule::command('backup:verify-integrity')->dailyAt('11:00')->timezone($tz)->withoutOverlapping();
+// Prune and integrity checks are heavy: run them at night before the backups (never in
+// client daytime). They queue behind/alongside backups and share the server slot.
+Schedule::command('backup:prune-7day-retention')->dailyAt('23:30')->timezone($tz)->withoutOverlapping();
+Schedule::command('backup:verify-integrity')->dailyAt('00:30')->timezone($tz)->withoutOverlapping();
 
 // Queue workers started by the scheduler, so shared hosting needs only ONE cron line:
 //   * * * * * cd /path/to/app && php artisan schedule:run >> /dev/null 2>&1
