@@ -110,4 +110,15 @@ class BackupStatusTrackingTest extends TestCase
         $this->assertSame(0, $job->tries, 'waiting for a lower load must not use up attempts');
         $this->assertSame(3, $job->maxExceptions);
     }
+
+    public function test_only_max_concurrent_backups_run_per_server_even_with_many_workers(): void
+    {
+        $first = RunAccountBackupJob::acquireServerSlot('srv-1', 1);
+        $this->assertNotNull($first);
+        $this->assertNull(RunAccountBackupJob::acquireServerSlot('srv-1', 1), 'a second worker must wait for the slot');
+        $this->assertNotNull(RunAccountBackupJob::acquireServerSlot('srv-2', 1), 'other servers are independent');
+
+        $first->release();
+        $this->assertNotNull(RunAccountBackupJob::acquireServerSlot('srv-1', 1), 'slot is free again after the backup ends');
+    }
 }

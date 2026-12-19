@@ -67,6 +67,9 @@ class SshRunner
                 '-o', 'BatchMode=yes',
                 '-o', 'StrictHostKeyChecking=accept-new',
                 '-o', 'ConnectTimeout=10',
+                // Multi-hour backups print little: keep the session alive through firewalls.
+                '-o', 'ServerAliveInterval=60',
+                '-o', 'ServerAliveCountMax=10',
                 "{$runnerUser}@{$server->hostname}",
                 'sudo -n '.self::REMOTE_WRAPPER,
             ];

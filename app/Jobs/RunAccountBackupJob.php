@@ -5,6 +5,7 @@ namespace App\Jobs;
 use App\Models\BackupSnapshot;
 use App\Models\CpanelAccount;
 use App\Models\StorageRepository;
+use App\Models\WhmServer;
 use App\Services\Backup\BorgProcessRunner;
 use App\Services\Backup\ResticProcessRunner;
 use App\Services\Backup\SshRunner;
@@ -14,7 +15,8 @@ use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Queue\Middleware\WithoutOverlapping;
-use Illuminate\Support\Facades\Redis;
+use Illuminate\Contracts\Cache\Lock;
+use Illuminate\Support\Facades\Cache;
 
 class RunAccountBackupJob implements ShouldBeUnique, ShouldQueue
 {
@@ -129,7 +131,45 @@ class RunAccountBackupJob implements ShouldBeUnique, ShouldQueue
             return;
         }
 
-        // 2. Per-server load throttling (FR-3.2)
+        // 2. Per-server concurrency limit: at most max_concurrent_backups at once, whatever
+        // the queue driver or however many workers are alive (CloudLinux limits per user).
+        $slot = self::acquireServerSlot($server->id, (int) $server->max_concurrent_backups);
+        if (! $slot) {
+            $this->release(120);
+
+            return;
+        }
+
+        try {
+            $this->runWithSlot($account, $server, $repository, $sshRunner, $resticRunner, $borgRunner, $securityLogger);
+        } finally {
+            $slot->release();
+        }
+    }
+
+    /** Take one of the server's backup slots, or null when all are busy. */
+    public static function acquireServerSlot(string $serverId, int $max): ?Lock
+    {
+        for ($i = 0; $i < max(1, $max); $i++) {
+            $lock = Cache::lock("backup_server_slot:{$serverId}:{$i}", 22000);
+            if ($lock->get()) {
+                return $lock;
+            }
+        }
+
+        return null;
+    }
+
+    private function runWithSlot(
+        CpanelAccount $account,
+        WhmServer $server,
+        StorageRepository $repository,
+        SshRunner $sshRunner,
+        ResticProcessRunner $resticRunner,
+        BorgProcessRunner $borgRunner,
+        SecurityLogger $securityLogger
+    ): void {
+        // 3. Per-server load throttling (FR-3.2)
         try {
             $load = $sshRunner->getLoadAverage($server);
         } catch (\Throwable $e) {
@@ -159,7 +199,6 @@ class RunAccountBackupJob implements ShouldBeUnique, ShouldQueue
             'last_backup_attempt_at' => now(),
         ]);
 
-        // 3. Per-server Redis Funnel concurrency limit (max 2 concurrent backups per whm_server_id)
         $executeBackup = function () use ($account, $server, $repository, $resticRunner, $borgRunner, $securityLogger): void {
             $engine = $server->backup_engine === 'borg' ? 'borg' : 'restic';
 
@@ -227,14 +266,6 @@ class RunAccountBackupJob implements ShouldBeUnique, ShouldQueue
             }
         };
 
-        if (config('queue.default') === 'redis') {
-            Redis::funnel("backup_server_concurrency:{$server->id}")
-                ->limit(max(1, $server->max_concurrent_backups))
-                ->then($executeBackup, function (): void {
-                    $this->release(60);
-                });
-        } else {
-            $executeBackup();
-        }
+        $executeBackup();
     }
 }
