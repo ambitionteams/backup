@@ -4,6 +4,7 @@ namespace App\Jobs;
 
 use App\Models\WhmServer;
 use App\Services\Backup\SshRunner;
+use App\Services\Backup\SshTimeoutException;
 use App\Services\Whm\WhmApiClient;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -44,6 +45,13 @@ class ServerHealthCheckJob implements ShouldQueue
                 'restic_version' => $binaries['restic'],
                 'borg_version' => $binaries['borg'],
                 'last_health_error' => null,
+                'last_health_check_at' => now(),
+            ]);
+        } catch (SshTimeoutException $e) {
+            // Busy, not down (SSH connected; a dead host fails within ConnectTimeout=10s).
+            $server->update([
+                'status' => $server->status === 'maintenance' ? 'maintenance' : 'active',
+                'last_health_error' => $e->getMessage(),
                 'last_health_check_at' => now(),
             ]);
         } catch (\Throwable $e) {

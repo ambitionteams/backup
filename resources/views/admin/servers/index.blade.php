@@ -108,6 +108,11 @@
                                     </details>
                                 @endif
                             </div>
+                            @if($server->status !== 'unreachable' && $server->last_health_error)
+                                <div class="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-2 py-1 mt-1 break-words">
+                                    Health check slow{{ $server->last_health_check_at ? ' ('.$server->last_health_check_at->diffForHumans().')' : '' }}: {{ \Illuminate\Support\Str::limit($server->last_health_error, 400) }} Backups are not affected.
+                                </div>
+                            @endif
                             @if($server->status === 'unreachable' && $server->last_health_error)
                                 <div class="text-[11px] text-rose-700 bg-rose-50 border border-rose-200 rounded-md px-2 py-1 mt-1 break-words">
                                     Health check failed{{ $server->last_health_check_at ? ' ('.$server->last_health_check_at->diffForHumans().')' : '' }}: {{ \Illuminate\Support\Str::limit($server->last_health_error, 400) }}

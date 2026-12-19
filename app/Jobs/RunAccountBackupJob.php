@@ -172,6 +172,16 @@ class RunAccountBackupJob implements ShouldBeUnique, ShouldQueue
         // 3. Per-server load throttling (FR-3.2)
         try {
             $load = $sshRunner->getLoadAverage($server);
+        } catch (\App\Services\Backup\SshTimeoutException $e) {
+            // Server too busy to even answer: that is "wait", not "fail".
+            $backoff = (int) config('backupserver.load_backoff_seconds', 180);
+            $account->update([
+                'last_backup_status' => 'waiting',
+                'last_backup_error' => "{$server->hostname} is busy (slow to answer); retrying in ".intdiv($backoff, 60).' min.',
+            ]);
+            $this->release($backoff);
+
+            return;
         } catch (\Throwable $e) {
             $account->update([
                 'last_backup_status' => 'failed',

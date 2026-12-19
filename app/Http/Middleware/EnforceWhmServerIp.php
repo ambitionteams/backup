@@ -19,7 +19,7 @@ class EnforceWhmServerIp
     {
         $clientIp = (string) $request->ip();
         $allowed = WhmServer::query()
-            ->where('status', '!=', 'unreachable')
+            // A slow/failed SSH health probe says nothing about the server's IP: keep the cPanel plugin working.
             ->pluck('allowed_ip_cidr')
             ->filter()
             ->all();

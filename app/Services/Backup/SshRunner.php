@@ -6,6 +6,7 @@ use App\Models\CpanelAccount;
 use App\Models\WhmServer;
 use InvalidArgumentException;
 use RuntimeException;
+use Symfony\Component\Process\Exception\ProcessTimedOutException;
 use Symfony\Component\Process\Process;
 
 class SshRunner
@@ -77,7 +78,11 @@ class SshRunner
             // SEC-1.2: secrets travel inside the encrypted SSH stdin stream, never in
             // command-line arguments (which are visible in /proc/<pid>/cmdline).
             $process = new Process($command, null, null, $this->buildStdin($env, $remoteCommand), $timeoutSeconds);
-            $process->run();
+            try {
+                $process->run();
+            } catch (ProcessTimedOutException) {
+                throw new SshTimeoutException("{$server->hostname} did not answer within {$timeoutSeconds} seconds over SSH (the server is probably busy). It will be retried automatically.");
+            }
 
             return [
                 'exit_code' => $process->getExitCode() ?? 1,
@@ -96,7 +101,7 @@ class SshRunner
      */
     public function getLoadAverage(WhmServer $server): float
     {
-        $res = $this->run($server, "awk '{print \$1}' /proc/loadavg", [], 15);
+        $res = $this->run($server, "awk '{print \$1}' /proc/loadavg", [], 60);
         if ($res['exit_code'] !== 0) {
             throw new RuntimeException("Unable to read load average on {$server->hostname}: {$res['stderr']}");
         }
@@ -111,7 +116,7 @@ class SshRunner
      */
     public function checkBackupBinaries(WhmServer $server): array
     {
-        $res = $this->run($server, 'restic version 2>/dev/null || true; echo "---"; borg --version 2>/dev/null || true', [], 15);
+        $res = $this->run($server, 'restic version 2>/dev/null || true; echo "---"; borg --version 2>/dev/null || true', [], 60);
         [$resticOut, $borgOut] = array_pad(explode('---', $res['stdout'], 2), 2, '');
 
         return [

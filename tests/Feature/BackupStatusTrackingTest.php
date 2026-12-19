@@ -101,6 +101,25 @@ class BackupStatusTrackingTest extends TestCase
             ->assertOk()->assertSee('Health check failed')->assertSee('Connection refused');
     }
 
+    public function test_slow_ssh_health_probe_marks_server_busy_not_unreachable(): void
+    {
+        [$server] = $this->fixture('unreachable');
+
+        $whm = $this->mock(\App\Services\Whm\WhmApiClient::class);
+        $whm->shouldReceive('verifyVersion')->andReturn([]);
+        $ssh = $this->mock(\App\Services\Backup\SshRunner::class);
+        $ssh->shouldReceive('getLoadAverage')->andThrow(new \App\Services\Backup\SshTimeoutException('whm1.test.local did not answer within 60 seconds over SSH (the server is probably busy).'));
+
+        (new \App\Jobs\ServerHealthCheckJob($server->id))->handle($whm, $ssh);
+
+        $server->refresh();
+        $this->assertSame('active', $server->status);
+        $this->assertStringContainsString('did not answer within 60 seconds', $server->last_health_error);
+
+        $this->actingAs($this->admin())->get('/admin/servers')
+            ->assertOk()->assertSee('Health check slow')->assertSee('Backups are not affected')->assertDontSee('Health check failed');
+    }
+
     public function test_backup_job_is_unique_per_account_and_tolerates_load_waits(): void
     {
         $job = new RunAccountBackupJob('acc-1');
