@@ -66,10 +66,9 @@ class ResticProcessRunner
         $preDb = $this->sshRunner->buildPreBackupDbStagingCommand($account);
         $cleanup = $this->sshRunner->buildCleanupDbStagingCommand($account);
 
-        $resticCmd = sprintf(
-            'restic snapshots --json >/dev/null 2>&1 || restic init --json >/dev/null; nice -n 19 ionice -c 3 restic backup %s %s --exclude-caches --json',
-            escapeshellarg($home),
-            $tagFlags
+        $resticCmd = 'restic snapshots --json >/dev/null 2>&1 || restic init --json >/dev/null; '.self::politeHeavyCommand(
+            sprintf('restic backup %s %s --exclude-caches --json', escapeshellarg($home), $tagFlags),
+            $home
         );
 
         $started = microtime(true);
@@ -78,7 +77,9 @@ class ResticProcessRunner
         $result = $this->sshRunner->run($server, $fullCommand, $env, 42000);
         $duration = max(1, (int) round(microtime(true) - $started));
 
-        if ($result['exit_code'] !== 0) {
+        // Exit 3 = snapshot saved, but a few files (e.g. deleted mid-backup) could not be read.
+        $partial = $result['exit_code'] === 3 && str_contains($result['stdout'], '"summary"');
+        if ($result['exit_code'] !== 0 && ! $partial) {
             throw new RuntimeException("Restic backup failed for {$username}@{$server->hostname}: {$result['stderr']}");
         }
 
@@ -86,6 +87,48 @@ class ResticProcessRunner
         $summary['duration_seconds'] = $duration;
 
         return $summary;
+    }
+
+    /**
+     * Wrap a disk-heavy command so it runs at idle priority with our own read cap.
+     *
+     * On CloudLinux the SSH login of backup-runner is placed in an LVE (often 10 MB/s
+     * disk, 1 core), which made first backups of 100+ GB accounts take many hours.
+     * When systemd is available the command is started by systemd (as a transient
+     * unit, outside that LVE) with Nice=19, idle I/O class, a CPU quota and a disk read
+     * cap (config backupserver.backup_io_read_limit), so client sites keep priority.
+     * Without systemd it falls back to plain nice/ionice. Nothing on the server is
+     * reconfigured and no service is restarted.
+     */
+    public static function politeHeavyCommand(string $command, string $ioPath): string
+    {
+        $limit = (string) config('backupserver.backup_io_read_limit', '60M');
+        $cpu = (string) config('backupserver.backup_cpu_quota', '400');
+
+        $vars = sprintf(
+            'BG_CMD=%s; BG_IOPATH=%s; BG_LIMIT=%s; BG_CPU=%s; ',
+            escapeshellarg($command),
+            escapeshellarg($ioPath),
+            escapeshellarg($limit),
+            escapeshellarg($cpu)
+        );
+
+        return $vars.<<<'SH'
+bg_polite() {
+  if [ "$(id -u)" = 0 ] && [ -d /run/systemd/system ] && systemd-run --help 2>/dev/null | grep -q -- '--pipe'; then
+    bg_props=(-p Nice=19 -p IOSchedulingClass=idle -p CPUSchedulingPolicy=batch -p "CPUQuota=${BG_CPU}%" -p RuntimeMaxSec=43000)
+    if [ -n "$BG_LIMIT" ] && systemd-run --quiet --wait --collect -p "IOReadBandwidthMax=$BG_IOPATH $BG_LIMIT" /bin/true >/dev/null 2>&1; then
+      bg_props+=(-p "IOReadBandwidthMax=$BG_IOPATH $BG_LIMIT")
+    fi
+    bg_job=$(mktemp /root/.backupguard-job.XXXXXX) || return 1
+    { echo 'rm -f -- "$0"'; export -p | grep -E '^declare -x (RESTIC|AWS|BORG)_'; printf 'export PATH=%q HOME=/root\n' "$PATH"; printf '%s\n' "$BG_CMD"; } > "$bg_job"
+    systemd-run --quiet --wait --pipe --collect "${bg_props[@]}" /bin/bash "$bg_job"; bg_rc=$?
+    rm -f -- "$bg_job"
+    return $bg_rc
+  fi
+  nice -n 19 ionice -c 3 /bin/bash -c "$BG_CMD"
+}; bg_polite
+SH;
     }
 
     /**

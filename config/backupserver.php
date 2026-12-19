@@ -55,6 +55,11 @@ return [
     'default_max_load_threshold' => (float) env('BACKUP_MAX_LOAD_THRESHOLD', 4.0),
     'default_max_concurrent_per_server' => (int) env('BACKUP_MAX_CONCURRENT_PER_SERVER', 2),
     'load_backoff_seconds' => (int) env('BACKUP_LOAD_BACKOFF_SECONDS', 180),
+
+    // Disk read cap and CPU quota for a running backup on the WHM server (systemd units).
+    // Backups also run at Nice 19 / idle I/O, so client sites always come first.
+    'backup_io_read_limit' => env('BACKUP_IO_READ_LIMIT', '60M'),
+    'backup_cpu_quota' => env('BACKUP_CPU_QUOTA', '400'), // percent of one core
     'restore_staging_root' => env('BACKUP_RESTORE_STAGING_ROOT', '/tmp'),
 
     /*
