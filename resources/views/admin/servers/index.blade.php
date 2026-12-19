@@ -152,7 +152,7 @@
                         <div class="flex flex-wrap items-center gap-2 mb-3">
                             <span class="text-sm font-bold text-slate-900">Backup Job</span>
                             @if($server->backups_enabled && $dest)
-                                <span class="px-2 py-0.5 rounded-md text-[11px] font-semibold border bg-emerald-50 text-emerald-700 border-emerald-200">Running · daily 02:00 → {{ $dest->name }}</span>
+                                <span class="px-2 py-0.5 rounded-md text-[11px] font-semibold border bg-emerald-50 text-emerald-700 border-emerald-200">Running · daily {{ config('backupserver.backup_time', '02:00') }} {{ config('backupserver.schedule_timezone') === 'Asia/Kolkata' ? 'IST' : config('backupserver.schedule_timezone') }} → {{ $dest->name }}</span>
                             @else
                                 <span class="px-2 py-0.5 rounded-md text-[11px] font-semibold border bg-slate-50 text-slate-600 border-slate-200">Not started</span>
                             @endif
@@ -207,7 +207,7 @@
                                 </div>
                             </form>
                             <p class="mt-2 text-[11px] text-slate-500">
-                                Every matching account, including accounts created later, is backed up daily at 02:00 (incremental, encrypted).
+                                Every matching account, including accounts created later, is backed up daily at {{ config('backupserver.backup_time', '02:00') }} {{ config('backupserver.schedule_timezone') === 'Asia/Kolkata' ? 'IST' : config('backupserver.schedule_timezone') }} (incremental, encrypted).
                                 Each backup is kept {{ $dest?->keepWithinDays() ?? 7 }} days and then deleted automatically.
                                 Clients restore from cPanel → Files → <strong>Backup &amp; Restore</strong>{{ $server->cpanel_plugin_installed ? '' : ' (icon not installed yet: re-run setup)' }}.
                             </p>

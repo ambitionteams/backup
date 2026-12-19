@@ -4,9 +4,12 @@ use Illuminate\Support\Facades\Schedule;
 
 Schedule::command('backup:health-check')->everyFiveMinutes()->withoutOverlapping();
 Schedule::command('backup:sync-accounts')->everySixHours()->withoutOverlapping();
-Schedule::command('backup:dispatch-scheduled')->dailyAt('02:00')->withoutOverlapping();
-Schedule::command('backup:prune-7day-retention')->dailyAt('04:30')->withoutOverlapping();
-Schedule::command('backup:verify-integrity')->dailyAt('05:30')->withoutOverlapping();
+// Backup times are in the clients' local time (default India, 02:00 = quiet night hours).
+$tz = config('backupserver.schedule_timezone', 'Asia/Kolkata');
+$at = config('backupserver.backup_time', '02:00');
+Schedule::command('backup:dispatch-scheduled')->dailyAt($at)->timezone($tz)->withoutOverlapping();
+Schedule::command('backup:prune-7day-retention')->dailyAt('10:00')->timezone($tz)->withoutOverlapping();
+Schedule::command('backup:verify-integrity')->dailyAt('11:00')->timezone($tz)->withoutOverlapping();
 
 // Queue workers started by the scheduler, so shared hosting needs only ONE cron line:
 //   * * * * * cd /path/to/app && php artisan schedule:run >> /dev/null 2>&1

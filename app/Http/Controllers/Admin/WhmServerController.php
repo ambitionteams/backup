@@ -161,7 +161,9 @@ class WhmServerController extends Controller
             new DispatchServerBackupsJob($server->id, true),
         ])->onQueue('maintenance')->dispatch();
 
-        return back()->with('status', "Backups started for {$server->hostname} → {$repo->name}. First run is queued now, then daily at 02:00; each backup is kept {$repo->keepWithinDays()} days.");
+        $when = config('backupserver.backup_time', '02:00').' ('.config('backupserver.schedule_timezone', 'Asia/Kolkata').')';
+
+        return back()->with('status', "Backups started for {$server->hostname} → {$repo->name}. First run is queued now, then daily at {$when}; each backup is kept {$repo->keepWithinDays()} days.");
     }
 
     /**

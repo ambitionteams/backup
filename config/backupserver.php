@@ -60,6 +60,10 @@ return [
     // Backups also run at Nice 19 / idle I/O, so client sites always come first.
     'backup_io_read_limit' => env('BACKUP_IO_READ_LIMIT', '60M'),
     'backup_cpu_quota' => env('BACKUP_CPU_QUOTA', '400'), // percent of one core
+
+    // Daily backup start time and the timezone it is in.
+    'backup_time' => env('BACKUP_TIME', '02:00'),
+    'schedule_timezone' => env('BACKUP_TIMEZONE', 'Asia/Kolkata'),
     'restore_staging_root' => env('BACKUP_RESTORE_STAGING_ROOT', '/tmp'),
 
     /*
