@@ -144,6 +144,11 @@
                                 @csrf
                                 <button type="submit" class="noc-btn-primary text-xs">Run Backups</button>
                             </form>
+                            <form method="POST" action="{{ route('admin.servers.destroy', $server) }}" onsubmit="return confirm({{ \Illuminate\Support\Js::from("Delete {$server->hostname} from the panel? All its backups stop now. Backup files already on the destination are not deleted.") }});">
+                                @csrf
+                                @method('DELETE')
+                                <button type="submit" class="noc-btn-secondary text-xs text-rose-700"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Delete</button>
+                            </form>
                         </div>
                     </div>
 

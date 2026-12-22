@@ -39,6 +39,7 @@ class RestorePortalController extends Controller
 
         $snapshots = BackupSnapshot::forAccount($account->id)
             ->where('status', 'verified')
+            ->whereHas('storageRepository') // not from a deleted destination
             ->orderByDesc('snapshot_time')
             ->limit(30)
             ->get();

@@ -4,11 +4,14 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Jobs\ProvisionBackupVaultJob;
+use App\Jobs\RunAccountBackupJob;
 use App\Models\StorageRepository;
+use App\Models\WhmServer;
 use App\Services\Provisioning\ServerAutoProvisioner;
 use App\Services\Security\SecurityLogger;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\View\View;
 
@@ -54,7 +57,7 @@ class StorageRepositoryController extends Controller
 
         $makeDefault = ! StorageRepository::where('is_default', true)->exists();
 
-        $repo = StorageRepository::create([
+        $attributes = [
             'name' => ($validated['name'] ?? null) ?: "{$host}:{$path}",
             'driver' => 'local_ssh',
             'bucket' => $path,
@@ -75,7 +78,16 @@ class StorageRepositoryController extends Controller
             'is_default' => $makeDefault,
             'is_active' => true,
             'provisioning_status' => 'pending',
-        ]);
+        ];
+
+        // The same folder deleted earlier comes back with its snapshots and encryption password.
+        $repo = StorageRepository::onlyTrashed()->where('ssh_host', $host)->where('bucket', $path)->latest('deleted_at')->first();
+        if ($repo) {
+            unset($attributes['encrypted_restic_password'], $attributes['base_path'], $attributes['retention_policy']);
+            $repo->fill($attributes)->restore();
+        } else {
+            $repo = StorageRepository::create($attributes);
+        }
 
         ProvisionBackupVaultJob::dispatch($repo->id);
 
@@ -108,6 +120,47 @@ class StorageRepositoryController extends Controller
 
         return back()->with('status', "Setup restarted for {$repository->ssh_host}.");
     }
+
+    /**
+     * Remove a destination from the panel and stop every backup job that uses it.
+     * Backup files on that server, and the records and keys needed to open them, are kept.
+     */
+    public function destroy(StorageRepository $repository): RedirectResponse
+    {
+        $stopped = DB::transaction(function () use ($repository): array {
+            $servers = WhmServer::where('storage_repository_id', $repository->id);
+            $hostnames = $servers->pluck('hostname')->all();
+            $servers->update(['backups_enabled' => false, 'storage_repository_id' => null]);
+
+            // Accounts keep pointing here, so queued jobs see a deleted destination and
+            // stop instead of silently using another one.
+            $repository->accounts()->whereIn('last_backup_status', ['queued', 'waiting', 'running'])
+                ->update(['last_backup_status' => 'skipped', 'last_backup_error' => RunAccountBackupJob::DESTINATION_DELETED]);
+
+            $repository->update([
+                'is_active' => false,
+                'is_default' => false,
+                'encrypted_ssh_password' => null,
+                'encrypted_ssh_private_key' => null,
+            ]);
+            $repository->delete();
+
+            return $hostnames;
+        });
+
+        $this->securityLogger->log(
+            action: 'repository.deleted',
+            actorType: 'admin',
+            actorId: (string) auth()->id(),
+            severity: 'warning',
+            metadata: ['repository_id' => $repository->id, 'name' => $repository->name, 'stopped_servers' => $stopped]
+        );
+
+        return redirect()->route('admin.repositories.index')->with('status', "Destination {$repository->name} deleted. "
+            .($stopped ? 'Backups stopped for '.implode(', ', $stopped).'; choose a new destination there to start again. ' : '')
+            .'Existing backup files on it were not deleted.');
+    }
+
     /**
      * Test the destination login right now (no queue) and show the result.
      */

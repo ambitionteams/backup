@@ -146,6 +146,13 @@ class SyncWhmAccountsJob implements ShouldQueue
             );
         }
 
+        // Deleted in the panel while this sync ran: do not leave its accounts listed.
+        if (! WhmServer::whereKey($server->id)->exists()) {
+            $server->cpanelAccounts()->delete();
+
+            return;
+        }
+
         $server->update(['last_synced_at' => now()]);
     }
 

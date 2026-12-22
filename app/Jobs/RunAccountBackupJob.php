@@ -22,6 +22,8 @@ class RunAccountBackupJob implements ShouldBeUnique, ShouldQueue
 {
     use Queueable;
 
+    public const DESTINATION_DELETED = 'Not backed up: the backup destination was deleted. Choose a new one in the Backup Job of this server.';
+
     // Waiting for a lower server load is not a failure: retry freely until retryUntil(),
     // but give up after 3 real errors.
     public int $tries = 0;
@@ -112,6 +114,13 @@ class RunAccountBackupJob implements ShouldBeUnique, ShouldQueue
             return;
         }
 
+        // Its destination was deleted: never fall back to a different one on our own.
+        if ($account->storage_repository_id && ! $account->storageRepository) {
+            $account->update(['last_backup_status' => 'skipped', 'last_backup_error' => self::DESTINATION_DELETED]);
+
+            return;
+        }
+
         $server = $account->whmServer;
         $repository = $account->storageRepository
             ?? StorageRepository::where('is_active', true)->orderByDesc('is_default')->first();
@@ -143,7 +152,13 @@ class RunAccountBackupJob implements ShouldBeUnique, ShouldQueue
         // Heartbeat: proves this worker is alive. backup:recover-stale requeues a backup whose
         // worker was killed (it would otherwise sit "running" until the 12h queue timeout).
         self::beat($account->id);
-        SshRunner::$heartbeat = fn () => self::beat($account->id);
+        SshRunner::$heartbeat = function () use ($account, $server, $repository): void {
+            self::beat($account->id);
+            // Deleted in the panel while this backup runs: throwing closes the SSH session.
+            if (! WhmServer::whereKey($server->id)->exists() || ! StorageRepository::whereKey($repository->id)->exists()) {
+                throw new \RuntimeException('Backup stopped: the server or destination was deleted.');
+            }
+        };
 
         try {
             $this->runWithSlot($account, $server, $repository, $sshRunner, $resticRunner, $borgRunner, $securityLogger);

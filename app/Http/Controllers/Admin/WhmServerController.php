@@ -15,6 +15,7 @@ use App\Services\Security\SecurityLogger;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
@@ -65,7 +66,7 @@ class WhmServerController extends Controller
 
         $isIp = filter_var($endpoint['hostname'], FILTER_VALIDATE_IP);
 
-        $server = WhmServer::create([
+        $attributes = [
             'name' => $endpoint['hostname'],
             'hostname' => $endpoint['hostname'],
             'whm_url' => $endpoint['whm_url'],
@@ -88,7 +89,17 @@ class WhmServerController extends Controller
             'size_filter_mode' => AccountFilterService::MODE_MIN,
             // Backups start once a destination is chosen in "Backup Job"
             'backups_enabled' => false,
-        ]);
+        ];
+
+        // A server deleted earlier comes back with its accounts, snapshots and encryption keys.
+        $server = WhmServer::onlyTrashed()->where('hostname', $endpoint['hostname'])->first();
+        if ($server) {
+            // Keep the folder its existing backups are in.
+            unset($attributes['isolated_repo_prefix']);
+            $server->fill($attributes)->restore();
+        } else {
+            $server = WhmServer::create($attributes);
+        }
 
         ProvisionWhmServerJob::dispatch($server->id);
 
@@ -255,6 +266,39 @@ class WhmServerController extends Controller
 
         return back()->with('status', "Immediate backup run queued for eligible accounts on {$server->hostname}.");
     }
+
+    /**
+     * Remove a server from the panel and stop all its work. Backup files on the
+     * destination, and the records and keys needed to open them, are kept.
+     */
+    public function destroy(WhmServer $server): RedirectResponse
+    {
+        DB::transaction(function () use ($server): void {
+            $server->cpanelAccounts()->whereIn('last_backup_status', ['queued', 'waiting', 'running'])
+                ->update(['last_backup_status' => null, 'last_backup_error' => null]);
+            $server->cpanelAccounts()->delete();
+            $server->update([
+                'backups_enabled' => false,
+                'storage_repository_id' => null,
+                'encrypted_whm_token' => null,
+                'encrypted_root_password' => null,
+                'encrypted_ssh_private_key' => null,
+            ]);
+            $server->delete();
+        });
+
+        $this->securityLogger->log(
+            action: 'server.deleted',
+            actorType: 'admin',
+            actorId: (string) auth()->id(),
+            severity: 'warning',
+            metadata: ['whm_server_id' => $server->id, 'hostname' => $server->hostname]
+        );
+
+        return redirect()->route('admin.servers.index')
+            ->with('status', "{$server->hostname} deleted. Its backups are stopped; existing backup files on the destination were not deleted.");
+    }
+
     /**
      * Test SSH (root password before setup, backup-runner key after) and the WHM port, right now.
      */

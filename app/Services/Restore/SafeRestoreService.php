@@ -176,6 +176,13 @@ class SafeRestoreService
             throw new RuntimeException('SEC-0.2: Cross-account snapshot restore forbidden.');
         }
 
+        $needsRollback = $restoreRequest->restore_mode === 'in_place';
+        if (! $server || ! $repository || ($needsRollback && ! $account->storageRepository)) {
+            $message = 'Restore not possible: the server or backup destination was deleted from the panel.';
+            $restoreRequest->update(['status' => 'failed', 'error_log' => $message]);
+            throw new RuntimeException($message);
+        }
+
         // 1. Validate all target paths strictly within /home/{username}/
         $validatedPaths = [];
         foreach ((array) $restoreRequest->target_paths as $path) {
